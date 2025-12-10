@@ -1,0 +1,14 @@
+Overview: Creation of a web app on a local server for tracking/analyzing personal finances. The application will have two main functions: 
+1) Database creation, storage and viewing
+2) Dashboard view for various charts and summation statistics.
+
+For the webstack let's use a frontend of SvelteKit and Chart.js. The frontend can be very simple. Use Node to run servers. Let's use SQLite for database handling. We will need a SQL db viewer as well as a OCR for PDF reading. 
+
+For the database, I want a file system for every months financial history. This will be mostly bank statement data but also a few other details from other accounts (ex. investment balances). It will be accompanied by a SQL viewer so each months data can easily viewed. Each months file should be downloadable as an excel file. See Transactions_Template.jpeg for a rough overview of what this page will look like.
+
+For the dashboard, I want a compilation of charts that pull from the database. See Dashboard_Template.jpeg for a rough overview of the dashboard layout of containers.
+
+There should be a third page for adding data to the application. The main feature will be a place to upload statements which will be scanned, converted and entered into the database. It should be able to recognize if the new upload needs to be added to existing months data or create a new month. There will need to be other ways to manually enter data as needed. 
+
+Let's start with building the basic bones and funtionality. On the dashboard page just make the containers but let's hold off on making the actual charts and focus on the getting the data entry and database operational. 
+

@@ -1,0 +1,452 @@
+<script>
+	import { onMount } from 'svelte';
+	
+	let activeTab = 'balance'; // 'balance', 'upload', 'merchant'
+	let merchantMappings = [];
+	let loading = false;
+
+	// Balance form
+	let balanceForm = {
+		account_name: '',
+		balance: '',
+		month: new Date().getMonth() + 1,
+		year: new Date().getFullYear()
+	};
+
+	// Upload form
+	let uploadForm = {
+		month: new Date().getMonth() + 1,
+		year: new Date().getFullYear(),
+		file: null
+	};
+
+	// Merchant mapping form
+	let merchantForm = {
+		merchant_pattern: '',
+		category: '',
+		subcategory: '',
+		frequency: ''
+	};
+
+	onMount(async () => {
+		await loadMerchantMappings();
+	});
+
+	async function loadMerchantMappings() {
+		try {
+			const response = await fetch('/api/transactions/merchant-mappings');
+			merchantMappings = await response.json();
+		} catch (error) {
+			console.error('Error loading merchant mappings:', error);
+		}
+	}
+
+	async function submitBalance() {
+		loading = true;
+		try {
+			const response = await fetch('/api/upload/balance', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(balanceForm)
+			});
+			
+			if (response.ok) {
+				alert('Balance saved successfully!');
+				balanceForm = {
+					account_name: '',
+					balance: '',
+					month: new Date().getMonth() + 1,
+					year: new Date().getFullYear()
+				};
+			}
+		} catch (error) {
+			console.error('Error saving balance:', error);
+			alert('Error saving balance');
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function handleFileUpload(event) {
+		const file = event.target.files[0];
+		if (!file) return;
+
+		uploadForm.file = file;
+		const formData = new FormData();
+		formData.append('pdf', file);
+		formData.append('year', uploadForm.year);
+		formData.append('month', uploadForm.month);
+
+		loading = true;
+		try {
+			const response = await fetch('/api/upload/pdf', {
+				method: 'POST',
+				body: formData
+			});
+
+			const result = await response.json();
+			if (response.ok) {
+				alert(`PDF uploaded successfully! Extracted ${result.extractedTransactions} transactions.`);
+			} else {
+				alert('Error uploading PDF: ' + result.error);
+			}
+		} catch (error) {
+			console.error('Error uploading PDF:', error);
+			alert('Error uploading PDF');
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function submitMerchantMapping() {
+		loading = true;
+		try {
+			const response = await fetch('/api/transactions/merchant-mappings', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(merchantForm)
+			});
+
+			if (response.ok) {
+				alert('Merchant mapping created!');
+				merchantForm = {
+					merchant_pattern: '',
+					category: '',
+					subcategory: '',
+					frequency: ''
+				};
+				await loadMerchantMappings();
+			}
+		} catch (error) {
+			console.error('Error creating mapping:', error);
+			alert('Error creating mapping');
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function deleteMerchantMapping(id) {
+		if (!confirm('Delete this merchant mapping?')) return;
+
+		try {
+			const response = await fetch(`/api/transactions/merchant-mappings/${id}`, {
+				method: 'DELETE'
+			});
+
+			if (response.ok) {
+				await loadMerchantMappings();
+			}
+		} catch (error) {
+			console.error('Error deleting mapping:', error);
+		}
+	}
+
+	const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+</script>
+
+<div class="new-entry-page">
+	<div class="tabs">
+		<button
+			class="tab-button"
+			class:active={activeTab === 'balance'}
+			on:click={() => activeTab = 'balance'}
+		>
+			Account Balance
+		</button>
+		<button
+			class="tab-button"
+			class:active={activeTab === 'upload'}
+			on:click={() => activeTab = 'upload'}
+		>
+			Upload Statement
+		</button>
+		<button
+			class="tab-button"
+			class:active={activeTab === 'merchant'}
+			on:click={() => activeTab = 'merchant'}
+		>
+			Merchant Mappings
+		</button>
+	</div>
+
+	<div class="tab-content">
+		{#if activeTab === 'balance'}
+			<div class="form-section">
+				<h2>Add Account Balance</h2>
+				<form on:submit|preventDefault={submitBalance}>
+					<div class="form-group">
+						<label>Account Name</label>
+						<input type="text" bind:value={balanceForm.account_name} required />
+					</div>
+					<div class="form-group">
+						<label>Balance</label>
+						<input type="number" step="0.01" bind:value={balanceForm.balance} required />
+					</div>
+					<div class="form-row">
+						<div class="form-group">
+							<label>Month</label>
+							<select bind:value={balanceForm.month}>
+								{#each monthNames as name, index}
+									<option value={index + 1}>{name}</option>
+								{/each}
+							</select>
+						</div>
+						<div class="form-group">
+							<label>Year</label>
+							<input type="number" bind:value={balanceForm.year} min="2000" max="2100" required />
+						</div>
+					</div>
+					<button type="submit" disabled={loading}>Save Balance</button>
+				</form>
+			</div>
+
+		{:else if activeTab === 'upload'}
+			<div class="form-section">
+				<h2>Upload Bank Statement</h2>
+				<form>
+					<div class="form-row">
+						<div class="form-group">
+							<label>Month</label>
+							<select bind:value={uploadForm.month}>
+								{#each monthNames as name, index}
+									<option value={index + 1}>{name}</option>
+								{/each}
+							</select>
+						</div>
+						<div class="form-group">
+							<label>Year</label>
+							<input type="number" bind:value={uploadForm.year} min="2000" max="2100" required />
+						</div>
+					</div>
+					<div class="form-group">
+						<label>PDF File</label>
+						<input type="file" accept=".pdf" on:change={handleFileUpload} />
+					</div>
+					<p class="help-text">Select the month this statement primarily represents. The PDF will be processed and transactions extracted.</p>
+				</form>
+			</div>
+
+		{:else if activeTab === 'merchant'}
+			<div class="form-section">
+				<h2>Merchant Mappings</h2>
+				<p class="help-text">Create mappings to automatically categorize transactions. When a transaction description contains the merchant pattern, it will be automatically assigned the category, subcategory, and frequency.</p>
+				
+				<form on:submit|preventDefault={submitMerchantMapping}>
+					<div class="form-group">
+						<label>Merchant Pattern</label>
+						<input type="text" bind:value={merchantForm.merchant_pattern} placeholder="e.g., HARRIS TEETER" required />
+					</div>
+					<div class="form-group">
+						<label>Category</label>
+						<input type="text" bind:value={merchantForm.category} placeholder="e.g., Food" required />
+					</div>
+					<div class="form-group">
+						<label>Subcategory</label>
+						<input type="text" bind:value={merchantForm.subcategory} placeholder="e.g., Grocery" />
+					</div>
+					<div class="form-group">
+						<label>Frequency</label>
+						<select bind:value={merchantForm.frequency}>
+							<option value="">One-time</option>
+							<option value="monthly">Monthly</option>
+							<option value="weekly">Weekly</option>
+							<option value="biweekly">Bi-weekly</option>
+							<option value="yearly">Yearly</option>
+						</select>
+					</div>
+					<button type="submit" disabled={loading}>Add Mapping</button>
+				</form>
+
+				<div class="mappings-list">
+					<h3>Existing Mappings</h3>
+					{#if merchantMappings.length === 0}
+						<p class="empty">No merchant mappings yet. Create one above.</p>
+					{:else}
+						<table class="mappings-table">
+							<thead>
+								<tr>
+									<th>Merchant Pattern</th>
+									<th>Category</th>
+									<th>Subcategory</th>
+									<th>Frequency</th>
+									<th>Actions</th>
+								</tr>
+							</thead>
+							<tbody>
+								{#each merchantMappings as mapping}
+									<tr>
+										<td>{mapping.merchant_pattern}</td>
+										<td>{mapping.category}</td>
+										<td>{mapping.subcategory || '-'}</td>
+										<td>{mapping.frequency || '-'}</td>
+										<td>
+											<button class="delete-btn" on:click={() => deleteMerchantMapping(mapping.id)}>
+												Delete
+											</button>
+										</td>
+									</tr>
+								{/each}
+							</tbody>
+						</table>
+					{/if}
+				</div>
+			</div>
+		{/if}
+	</div>
+</div>
+
+<style>
+	.new-entry-page {
+		max-width: 800px;
+		margin: 0 auto;
+	}
+
+	.tabs {
+		display: flex;
+		gap: 10px;
+		margin-bottom: 20px;
+		border-bottom: 2px solid #ddd;
+	}
+
+	.tab-button {
+		padding: 12px 24px;
+		border: none;
+		background: none;
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 500;
+		border-bottom: 2px solid transparent;
+		margin-bottom: -2px;
+		transition: all 0.2s;
+	}
+
+	.tab-button:hover {
+		color: #666;
+	}
+
+	.tab-button.active {
+		color: #333;
+		border-bottom-color: #333;
+	}
+
+	.tab-content {
+		padding: 20px 0;
+	}
+
+	.form-section {
+		background-color: white;
+		border: 1px solid #ddd;
+		border-radius: 8px;
+		padding: 25px;
+	}
+
+	.form-section h2 {
+		margin: 0 0 20px 0;
+		font-size: 20px;
+	}
+
+	.form-group {
+		margin-bottom: 20px;
+	}
+
+	.form-group label {
+		display: block;
+		margin-bottom: 5px;
+		font-weight: 500;
+		font-size: 14px;
+	}
+
+	.form-group input,
+	.form-group select {
+		width: 100%;
+		padding: 10px;
+		border: 1px solid #ddd;
+		border-radius: 4px;
+		font-size: 14px;
+	}
+
+	.form-row {
+		display: flex;
+		gap: 15px;
+	}
+
+	.form-row .form-group {
+		flex: 1;
+	}
+
+	button[type="submit"] {
+		padding: 12px 24px;
+		background-color: #4CAF50;
+		color: white;
+		border: none;
+		border-radius: 4px;
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 500;
+	}
+
+	button[type="submit"]:hover:not(:disabled) {
+		background-color: #45a049;
+	}
+
+	button[type="submit"]:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+
+	.help-text {
+		color: #666;
+		font-size: 13px;
+		margin-top: 10px;
+	}
+
+	.mappings-list {
+		margin-top: 30px;
+	}
+
+	.mappings-list h3 {
+		margin: 0 0 15px 0;
+		font-size: 16px;
+	}
+
+	.mappings-table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: 13px;
+	}
+
+	.mappings-table th {
+		background-color: #f5f5f5;
+		padding: 10px;
+		text-align: left;
+		border-bottom: 2px solid #ddd;
+		font-weight: 600;
+	}
+
+	.mappings-table td {
+		padding: 10px;
+		border-bottom: 1px solid #eee;
+	}
+
+	.delete-btn {
+		padding: 6px 12px;
+		background-color: #f44336;
+		color: white;
+		border: none;
+		border-radius: 4px;
+		cursor: pointer;
+		font-size: 12px;
+	}
+
+	.delete-btn:hover {
+		background-color: #da190b;
+	}
+
+	.empty {
+		color: #666;
+		font-style: italic;
+		padding: 20px;
+		text-align: center;
+	}
+</style>
+

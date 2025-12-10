@@ -1,0 +1,221 @@
+import db from './database.js';
+
+// Transaction queries
+export const transactionQueries = {
+	// Get all transactions for a specific month
+	getByMonth: (year, month) => {
+		return db.prepare(`
+			SELECT * FROM transactions 
+			WHERE year = ? AND month = ?
+			ORDER BY date DESC, id DESC
+		`).all(year, month);
+	},
+
+	// Get all transactions (for all-time views)
+	getAll: () => {
+		return db.prepare(`
+			SELECT * FROM transactions 
+			ORDER BY year DESC, month DESC, date DESC, id DESC
+		`).all();
+	},
+
+	// Insert a new transaction
+	insert: (transaction) => {
+		const { date, post_date, amount, description, category, subcategory, 
+			account_type, transaction_type, card_number, reference_number, frequency } = transaction;
+		
+		// Extract month and year from date
+		const dateObj = new Date(date);
+		const month = dateObj.getMonth() + 1;
+		const year = dateObj.getFullYear();
+
+		return db.prepare(`
+			INSERT INTO transactions 
+			(date, post_date, amount, description, category, subcategory, 
+			 account_type, transaction_type, card_number, reference_number, frequency, month, year)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`).run(date, post_date || null, amount, description, category || null, subcategory || null,
+			account_type, transaction_type || null, card_number || null, reference_number || null,
+			frequency || null, month, year);
+	},
+
+	// Insert multiple transactions
+	insertMany: (transactions) => {
+		const insert = db.prepare(`
+			INSERT INTO transactions 
+			(date, post_date, amount, description, category, subcategory, 
+			 account_type, transaction_type, card_number, reference_number, frequency, month, year)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`);
+
+		const insertMany = db.transaction((transactions) => {
+			for (const txn of transactions) {
+				const dateObj = new Date(txn.date);
+				const month = dateObj.getMonth() + 1;
+				const year = dateObj.getFullYear();
+
+				insert.run(
+					txn.date, txn.post_date || null, txn.amount, txn.description,
+					txn.category || null, txn.subcategory || null, txn.account_type,
+					txn.transaction_type || null, txn.card_number || null,
+					txn.reference_number || null, txn.frequency || null, month, year
+				);
+			}
+		});
+
+		return insertMany(transactions);
+	},
+
+	// Update a transaction
+	update: (id, updates) => {
+		const fields = [];
+		const values = [];
+
+		Object.keys(updates).forEach(key => {
+			if (updates[key] !== undefined) {
+				fields.push(`${key} = ?`);
+				values.push(updates[key]);
+			}
+		});
+
+		if (fields.length === 0) return { changes: 0 };
+
+		values.push(id);
+		return db.prepare(`UPDATE transactions SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+	},
+
+	// Delete a transaction
+	delete: (id) => {
+		return db.prepare('DELETE FROM transactions WHERE id = ?').run(id);
+	}
+};
+
+// Account balance queries
+export const accountBalanceQueries = {
+	// Get balances for a specific month
+	getByMonth: (year, month) => {
+		return db.prepare(`
+			SELECT * FROM account_balances 
+			WHERE year = ? AND month = ?
+			ORDER BY account_name
+		`).all(year, month);
+	},
+
+	// Get all balances
+	getAll: () => {
+		return db.prepare(`
+			SELECT * FROM account_balances 
+			ORDER BY year DESC, month DESC, account_name
+		`).all();
+	},
+
+	// Insert or update balance
+	upsert: (account_name, balance, month, year) => {
+		return db.prepare(`
+			INSERT INTO account_balances (account_name, balance, month, year)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(account_name, month, year) 
+			DO UPDATE SET balance = ?, updated_at = CURRENT_TIMESTAMP
+		`).run(account_name, balance, month, year, balance);
+	}
+};
+
+// Merchant mapping queries
+export const merchantMappingQueries = {
+	// Get all mappings
+	getAll: () => {
+		return db.prepare('SELECT * FROM merchant_mappings ORDER BY merchant_pattern').all();
+	},
+
+	// Get a specific mapping
+	getByPattern: (pattern) => {
+		return db.prepare('SELECT * FROM merchant_mappings WHERE merchant_pattern = ?').get(pattern);
+	},
+
+	// Find matching merchant (case-insensitive partial match)
+	findMatch: (description) => {
+		const mappings = db.prepare('SELECT * FROM merchant_mappings').all();
+		const upperDesc = description.toUpperCase();
+		
+		for (const mapping of mappings) {
+			if (upperDesc.includes(mapping.merchant_pattern.toUpperCase())) {
+				return mapping;
+			}
+		}
+		return null;
+	},
+
+	// Insert a new mapping
+	insert: (merchant_pattern, category, subcategory, frequency) => {
+		return db.prepare(`
+			INSERT INTO merchant_mappings (merchant_pattern, category, subcategory, frequency)
+			VALUES (?, ?, ?, ?)
+		`).run(merchant_pattern, category, subcategory || null, frequency || null);
+	},
+
+	// Update a mapping
+	update: (id, updates) => {
+		const fields = [];
+		const values = [];
+
+		Object.keys(updates).forEach(key => {
+			if (updates[key] !== undefined) {
+				fields.push(`${key} = ?`);
+				values.push(updates[key]);
+			}
+		});
+
+		if (fields.length === 0) return { changes: 0 };
+
+		values.push(id);
+		return db.prepare(`UPDATE merchant_mappings SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+	},
+
+	// Delete a mapping
+	delete: (id) => {
+		return db.prepare('DELETE FROM merchant_mappings WHERE id = ?').run(id);
+	}
+};
+
+// Statement file queries
+export const statementFileQueries = {
+	// Get all statement files, ordered by newest first
+	getAll: () => {
+		return db.prepare(`
+			SELECT * FROM statement_files 
+			ORDER BY year DESC, month DESC, uploaded_at DESC
+		`).all();
+	},
+
+	// Get files for a specific month
+	getByMonth: (year, month) => {
+		return db.prepare(`
+			SELECT * FROM statement_files 
+			WHERE year = ? AND month = ?
+			ORDER BY uploaded_at DESC
+		`).all(year, month);
+	},
+
+	// Get unique months/years (for file library navigation)
+	getMonths: () => {
+		return db.prepare(`
+			SELECT DISTINCT year, month 
+			FROM statement_files 
+			ORDER BY year DESC, month DESC
+		`).all();
+	},
+
+	// Insert a new statement file record
+	insert: (filename, file_path, month, year) => {
+		return db.prepare(`
+			INSERT INTO statement_files (filename, file_path, month, year)
+			VALUES (?, ?, ?, ?)
+		`).run(filename, file_path, month, year);
+	},
+
+	// Delete a statement file record
+	delete: (id) => {
+		return db.prepare('DELETE FROM statement_files WHERE id = ?').run(id);
+	}
+};
+
