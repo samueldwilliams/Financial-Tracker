@@ -1,5 +1,5 @@
 import express from 'express';
-import { statementFileQueries, transactionQueries } from '../db/queries.js';
+import { statementFileQueries, transactionQueries, accountBalanceQueries } from '../db/queries.js';
 import XLSX from 'xlsx';
 
 const router = express.Router();
@@ -57,6 +57,27 @@ router.get('/export/:year/:month', (req, res) => {
 		res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 		res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
 		res.send(buffer);
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
+// Get account balances by account name
+router.get('/account-balances/:accountName', (req, res) => {
+	try {
+		const { accountName } = req.params;
+		const balances = accountBalanceQueries.getByAccountName(decodeURIComponent(accountName));
+		res.json(balances);
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
+// Get all unique account names
+router.get('/account-names', (req, res) => {
+	try {
+		const accounts = accountBalanceQueries.getUniqueAccountNames();
+		res.json(accounts.map(a => a.account_name));
 	} catch (error) {
 		res.status(500).json({ error: error.message });
 	}

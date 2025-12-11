@@ -1,5 +1,42 @@
 <script>
-	// Dashboard page - containers only for now
+	import { onMount } from 'svelte';
+	
+	let accounts = [];
+	let loading = true;
+	let selectedYear = new Date().getFullYear();
+	let selectedMonth = new Date().getMonth() + 1;
+
+	const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+	onMount(async () => {
+		await loadAccounts();
+		// Refresh accounts every 5 seconds to catch new entries
+		setInterval(loadAccounts, 5000);
+	});
+
+	async function loadAccounts() {
+		try {
+			const response = await fetch(`/api/dashboard/balances?year=${selectedYear}&month=${selectedMonth}`);
+			if (response.ok) {
+				accounts = await response.json();
+			}
+		} catch (error) {
+			console.error('Error loading accounts:', error);
+		} finally {
+			loading = false;
+		}
+	}
+
+	function formatDate(year, month) {
+		return `${monthNames[month - 1]} ${year}`;
+	}
+
+	function formatCurrency(amount) {
+		return new Intl.NumberFormat('en-US', {
+			style: 'currency',
+			currency: 'USD'
+		}).format(amount);
+	}
 </script>
 
 <div class="dashboard">
@@ -22,12 +59,21 @@
 			<div class="sidebar">
 				<div class="sidebar-section">
 					<h3>Accounts</h3>
-					<div class="accounts-list">
-						<div class="account-item">Account 1</div>
-						<div class="account-item">Account 2</div>
-						<div class="account-item">Account 3</div>
-						<div class="account-item">Account 4</div>
-					</div>
+					{#if loading}
+						<div class="loading">Loading...</div>
+					{:else if accounts.length === 0}
+						<div class="empty-state">No accounts yet. Add one in New Entry.</div>
+					{:else}
+						<div class="accounts-list">
+							{#each accounts as account}
+								<div class="account-item">
+									<div class="account-name">{account.account_name}</div>
+									<div class="account-balance">{formatCurrency(account.balance)}</div>
+									<div class="account-date">{formatDate(account.year, account.month)}</div>
+								</div>
+							{/each}
+						</div>
+					{/if}
 				</div>
 
 				<div class="sidebar-section">
@@ -127,11 +173,45 @@
 		gap: 8px;
 	}
 
+	.loading {
+		padding: 10px;
+		text-align: center;
+		color: #666;
+		font-size: 12px;
+	}
+
+	.empty-state {
+		padding: 10px;
+		text-align: center;
+		color: #666;
+		font-size: 12px;
+		font-style: italic;
+	}
+
 	.account-item {
-		padding: 8px;
+		padding: 10px;
 		background-color: white;
 		border-radius: 4px;
 		font-size: 13px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.account-name {
+		font-weight: 600;
+		color: #333;
+	}
+
+	.account-balance {
+		font-size: 14px;
+		color: #4CAF50;
+		font-weight: 500;
+	}
+
+	.account-date {
+		font-size: 11px;
+		color: #666;
 	}
 
 	.timeframe-toggler,

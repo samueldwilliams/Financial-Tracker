@@ -2,15 +2,22 @@
 	import { onMount } from 'svelte';
 	
 	let months = [];
+	let accountNames = [];
 	let selectedYear = null;
 	let selectedMonth = null;
+	let selectedAccount = null;
 	let transactions = [];
+	let accountBalances = [];
 	let loading = true;
+	let viewMode = 'transactions'; // 'transactions' or 'balances'
 
 	const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 	onMount(async () => {
-		await loadMonths();
+		await Promise.all([
+			loadMonths(),
+			loadAccountNames()
+		]);
 	});
 
 	async function loadMonths() {
@@ -38,9 +45,22 @@
 		}
 	}
 
+	async function loadAccountNames() {
+		try {
+			const response = await fetch('/api/statements/account-names');
+			if (response.ok) {
+				accountNames = await response.json();
+			}
+		} catch (error) {
+			console.error('Error loading account names:', error);
+		}
+	}
+
 	async function selectMonth(year, month) {
 		selectedYear = year;
 		selectedMonth = month;
+		selectedAccount = null;
+		viewMode = 'transactions';
 		loading = true;
 		
 		try {
@@ -48,6 +68,25 @@
 			transactions = await response.json();
 		} catch (error) {
 			console.error('Error loading transactions:', error);
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function selectAccount(accountName) {
+		selectedAccount = accountName;
+		selectedYear = null;
+		selectedMonth = null;
+		viewMode = 'balances';
+		loading = true;
+		
+		try {
+			const response = await fetch(`/api/statements/account-balances/${encodeURIComponent(accountName)}`);
+			if (response.ok) {
+				accountBalances = await response.json();
+			}
+		} catch (error) {
+			console.error('Error loading account balances:', error);
 		} finally {
 			loading = false;
 		}
@@ -71,33 +110,67 @@
 			console.error('Error exporting:', error);
 		}
 	}
+
+	function formatCurrency(amount) {
+		return new Intl.NumberFormat('en-US', {
+			style: 'currency',
+			currency: 'USD'
+		}).format(amount);
+	}
+
+	function formatDate(timestamp) {
+		if (!timestamp) return '-';
+		const date = new Date(timestamp);
+		return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
+	}
 </script>
 
 <div class="statements-page">
 	<div class="file-library">
 		<h2>Folder of Statements</h2>
-		<div class="months-list">
-			{#each months as { year, months: yearMonths }}
-				<div class="year-group">
-					<div class="year-label">{year}</div>
-					{#each yearMonths as month}
-						<button
-							class="month-button"
-							class:active={selectedYear === year && selectedMonth === month}
-							on:click={() => selectMonth(year, month)}
-						>
-							{monthNames[month - 1]}
-						</button>
-					{/each}
-				</div>
-			{/each}
-		</div>
+		
+		<!-- Account Balances Section -->
+		{#if accountNames.length > 0}
+			<div class="section-header">Account Balances</div>
+			<div class="accounts-folder">
+				{#each accountNames as accountName}
+					<button
+						class="account-folder-button"
+						class:active={selectedAccount === accountName}
+						on:click={() => selectAccount(accountName)}
+					>
+						📁 {accountName}
+					</button>
+				{/each}
+			</div>
+		{/if}
+
+		<!-- Transactions by Month Section -->
+		{#if months.length > 0}
+			<div class="section-header">Transactions by Month</div>
+			<div class="months-list">
+				{#each months as { year, months: yearMonths }}
+					<div class="year-group">
+						<div class="year-label">{year}</div>
+						{#each yearMonths as month}
+							<button
+								class="month-button"
+								class:active={selectedYear === year && selectedMonth === month}
+								on:click={() => selectMonth(year, month)}
+							>
+								{monthNames[month - 1]}
+							</button>
+						{/each}
+					</div>
+				{/each}
+			</div>
+		{/if}
 	</div>
 
 	<div class="database-viewer">
 		<div class="viewer-header">
 			<h2>SQLite Viewer of Database</h2>
-			{#if selectedYear && selectedMonth}
+			{#if selectedYear && selectedMonth && viewMode === 'transactions'}
 				<button class="export-button" on:click={exportToExcel}>
 					Export to Excel
 				</button>
@@ -106,7 +179,38 @@
 
 		{#if loading}
 			<div class="loading">Loading...</div>
-		{:else if selectedYear && selectedMonth}
+		{:else if viewMode === 'balances' && selectedAccount}
+			<div class="table-container">
+				<div class="view-title">Account: {selectedAccount}</div>
+				<table class="balances-table">
+					<thead>
+						<tr>
+							<th>ID</th>
+							<th>Account Name</th>
+							<th>Balance</th>
+							<th>Month</th>
+							<th>Year</th>
+							<th>Updated At</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each accountBalances as balance}
+							<tr>
+								<td>{balance.id}</td>
+								<td>{balance.account_name}</td>
+								<td>{formatCurrency(balance.balance)}</td>
+								<td>{monthNames[balance.month - 1]}</td>
+								<td>{balance.year}</td>
+								<td>{formatDate(balance.updated_at)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+				{#if accountBalances.length === 0}
+					<div class="empty-state">No balance history found for this account.</div>
+				{/if}
+			</div>
+		{:else if viewMode === 'transactions' && selectedYear && selectedMonth}
 			<div class="table-container">
 				<table class="transactions-table">
 					<thead>
@@ -149,7 +253,7 @@
 				{/if}
 			</div>
 		{:else}
-			<div class="empty-state">Select a month to view transactions</div>
+			<div class="empty-state">Select an account or month to view data</div>
 		{/if}
 	</div>
 </div>
@@ -174,6 +278,47 @@
 		margin: 0 0 15px 0;
 		font-size: 16px;
 		font-weight: 600;
+	}
+
+	.section-header {
+		font-weight: 600;
+		font-size: 13px;
+		color: #666;
+		margin: 20px 0 10px 0;
+		text-transform: uppercase;
+		letter-spacing: 0.5px;
+	}
+
+	.section-header:first-of-type {
+		margin-top: 0;
+	}
+
+	.accounts-folder {
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		margin-bottom: 20px;
+	}
+
+	.account-folder-button {
+		padding: 8px 12px;
+		text-align: left;
+		border: 1px solid #ddd;
+		border-radius: 4px;
+		background-color: white;
+		cursor: pointer;
+		font-size: 13px;
+		transition: all 0.2s;
+	}
+
+	.account-folder-button:hover {
+		background-color: #f0f0f0;
+	}
+
+	.account-folder-button.active {
+		background-color: #4CAF50;
+		color: white;
+		border-color: #4CAF50;
 	}
 
 	.months-list {
@@ -257,18 +402,27 @@
 		background-color: #45a049;
 	}
 
+	.view-title {
+		font-size: 16px;
+		font-weight: 600;
+		margin-bottom: 15px;
+		color: #333;
+	}
+
 	.table-container {
 		flex: 1;
 		overflow: auto;
 	}
 
-	.transactions-table {
+	.transactions-table,
+	.balances-table {
 		width: 100%;
 		border-collapse: collapse;
 		font-size: 12px;
 	}
 
-	.transactions-table th {
+	.transactions-table th,
+	.balances-table th {
 		background-color: #f5f5f5;
 		padding: 10px 8px;
 		text-align: left;
@@ -278,12 +432,14 @@
 		top: 0;
 	}
 
-	.transactions-table td {
+	.transactions-table td,
+	.balances-table td {
 		padding: 8px;
 		border-bottom: 1px solid #eee;
 	}
 
-	.transactions-table tr:hover {
+	.transactions-table tr:hover,
+	.balances-table tr:hover {
 		background-color: #f9f9f9;
 	}
 

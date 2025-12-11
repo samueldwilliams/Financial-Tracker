@@ -34,5 +34,15 @@ router.get('/balances', (req, res) => {
 	}
 });
 
+// Get unique account names
+router.get('/account-names', (req, res) => {
+	try {
+		const accounts = accountBalanceQueries.getUniqueAccountNames();
+		res.json(accounts.map(a => a.account_name));
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
 export default router;
 

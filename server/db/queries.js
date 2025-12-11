@@ -117,6 +117,24 @@ export const accountBalanceQueries = {
 			ON CONFLICT(account_name, month, year) 
 			DO UPDATE SET balance = ?, updated_at = CURRENT_TIMESTAMP
 		`).run(account_name, balance, month, year, balance);
+	},
+
+	// Get unique account names
+	getUniqueAccountNames: () => {
+		return db.prepare(`
+			SELECT DISTINCT account_name 
+			FROM account_balances 
+			ORDER BY account_name
+		`).all();
+	},
+
+	// Get balances for a specific account (newest first)
+	getByAccountName: (account_name) => {
+		return db.prepare(`
+			SELECT * FROM account_balances 
+			WHERE account_name = ?
+			ORDER BY year DESC, month DESC
+		`).all(account_name);
 	}
 };
 

@@ -3,6 +3,7 @@
 	
 	let activeTab = 'balance'; // 'balance', 'upload', 'merchant'
 	let merchantMappings = [];
+	let existingAccountNames = [];
 	let loading = false;
 
 	// Balance form
@@ -29,7 +30,10 @@
 	};
 
 	onMount(async () => {
-		await loadMerchantMappings();
+		await Promise.all([
+			loadMerchantMappings(),
+			loadAccountNames()
+		]);
 	});
 
 	async function loadMerchantMappings() {
@@ -38,6 +42,17 @@
 			merchantMappings = await response.json();
 		} catch (error) {
 			console.error('Error loading merchant mappings:', error);
+		}
+	}
+
+	async function loadAccountNames() {
+		try {
+			const response = await fetch('/api/dashboard/account-names');
+			if (response.ok) {
+				existingAccountNames = await response.json();
+			}
+		} catch (error) {
+			console.error('Error loading account names:', error);
 		}
 	}
 
@@ -58,6 +73,8 @@
 					month: new Date().getMonth() + 1,
 					year: new Date().getFullYear()
 				};
+				// Reload account names in case a new one was added
+				await loadAccountNames();
 			}
 		} catch (error) {
 			console.error('Error saving balance:', error);
@@ -176,7 +193,20 @@
 				<form on:submit|preventDefault={submitBalance}>
 					<div class="form-group">
 						<label>Account Name</label>
-						<input type="text" bind:value={balanceForm.account_name} required />
+						<input 
+							type="text" 
+							bind:value={balanceForm.account_name} 
+							list="account-names-list"
+							placeholder="Type or select an account name"
+							required 
+						/>
+						{#if existingAccountNames.length > 0}
+							<datalist id="account-names-list">
+								{#each existingAccountNames as name}
+									<option value={name} />
+								{/each}
+							</datalist>
+						{/if}
 					</div>
 					<div class="form-group">
 						<label>Balance</label>
