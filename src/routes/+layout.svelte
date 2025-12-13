@@ -1,6 +1,9 @@
 <script>
 	import Navigation from '../lib/components/Navigation.svelte';
 	import '../app.css';
+	
+	// Declare params prop to silence SvelteKit warning
+	export const params = {};
 </script>
 
 <div class="app-container">

@@ -35,9 +35,11 @@ function initializeSchema() {
 			card_number TEXT,
 			reference_number TEXT,
 			frequency TEXT,
+			statement_file_id INTEGER,
 			month INTEGER NOT NULL,
 			year INTEGER NOT NULL,
-			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (statement_file_id) REFERENCES statement_files(id)
 		)
 	`);
 
@@ -85,6 +87,18 @@ function initializeSchema() {
 		CREATE INDEX IF NOT EXISTS idx_account_balances_date ON account_balances(year, month);
 		CREATE INDEX IF NOT EXISTS idx_statement_files_date ON statement_files(year, month);
 	`);
+
+	// Backfill statement_file_id column if upgrading an existing DB
+	const hasStatementFileId = db.prepare(`
+		SELECT COUNT(*) as cnt 
+		FROM pragma_table_info('transactions') 
+		WHERE name = 'statement_file_id'
+	`).get().cnt > 0;
+
+	if (!hasStatementFileId) {
+		db.exec(`ALTER TABLE transactions ADD COLUMN statement_file_id INTEGER;`);
+		db.exec(`CREATE INDEX IF NOT EXISTS idx_transactions_file ON transactions(statement_file_id);`);
+	}
 }
 
 // Initialize on first load

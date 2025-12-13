@@ -1,11 +1,16 @@
 <script>
 	import { onMount } from 'svelte';
 	
+	// Declare params prop to silence SvelteKit warning
+	export const params = {};
+	
 	let months = [];
 	let accountNames = [];
+	let statementFiles = [];
 	let selectedYear = null;
 	let selectedMonth = null;
 	let selectedAccount = null;
+	let selectedFile = null;
 	let transactions = [];
 	let accountBalances = [];
 	let loading = true;
@@ -16,7 +21,8 @@
 	onMount(async () => {
 		await Promise.all([
 			loadMonths(),
-			loadAccountNames()
+			loadAccountNames(),
+			loadFiles()
 		]);
 	});
 
@@ -56,10 +62,22 @@
 		}
 	}
 
+	async function loadFiles() {
+		try {
+			const response = await fetch('/api/statements/files');
+			if (response.ok) {
+				statementFiles = await response.json();
+			}
+		} catch (error) {
+			console.error('Error loading files:', error);
+		}
+	}
+
 	async function selectMonth(year, month) {
 		selectedYear = year;
 		selectedMonth = month;
 		selectedAccount = null;
+		selectedFile = null;
 		viewMode = 'transactions';
 		loading = true;
 		
@@ -90,6 +108,27 @@
 		} finally {
 			loading = false;
 		}
+	}
+
+	function groupFilesByAccount() {
+		// If filenames contain account info, adjust grouping. Here we group by filename prefix before first '_'
+		const grouped = {};
+		for (const file of statementFiles) {
+			const base = file.filename || '';
+			const account = (base.split('_')[0] || 'Unknown').trim();
+			if (!grouped[account]) grouped[account] = [];
+			grouped[account].push(file);
+		}
+		return grouped;
+	}
+
+	function selectFile(file) {
+		selectedFile = file;
+		selectedAccount = null;
+		selectedYear = file.year;
+		selectedMonth = file.month;
+		viewMode = 'transactions';
+		selectMonth(file.year, file.month); // load transactions for that month
 	}
 
 	async function exportToExcel() {
@@ -141,6 +180,27 @@
 					>
 						📁 {accountName}
 					</button>
+				{/each}
+			</div>
+		{/if}
+
+		<!-- Statement Files Section -->
+		{#if statementFiles.length > 0}
+			<div class="section-header">Statement Files</div>
+			<div class="files-folder">
+				{#each Object.entries(groupFilesByAccount()) as [account, files]}
+					<div class="file-group">
+						<div class="file-group-name">📁 {account}</div>
+						{#each files as file}
+							<button
+								class="file-button"
+								class:active={selectedFile && selectedFile.id === file.id}
+								on:click={() => selectFile(file)}
+							>
+								{file.filename} ({monthNames[file.month - 1]} {file.year})
+							</button>
+						{/each}
+					</div>
 				{/each}
 			</div>
 		{/if}
@@ -212,6 +272,11 @@
 			</div>
 		{:else if viewMode === 'transactions' && selectedYear && selectedMonth}
 			<div class="table-container">
+				{#if selectedFile && selectedFile.url}
+					<div class="pdf-viewer">
+						<iframe src={selectedFile.url} title="Statement PDF" />
+					</div>
+				{/if}
 				<table class="transactions-table">
 					<thead>
 						<tr>
@@ -300,6 +365,26 @@
 		margin-bottom: 20px;
 	}
 
+	.files-folder {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		margin-bottom: 20px;
+	}
+
+	.file-group-name {
+		font-weight: 600;
+		font-size: 13px;
+		margin-bottom: 5px;
+	}
+
+	.file-group {
+		border: 1px solid #e5e5e5;
+		border-radius: 6px;
+		padding: 8px;
+		background: #fff;
+	}
+
 	.account-folder-button {
 		padding: 8px 12px;
 		text-align: left;
@@ -319,6 +404,29 @@
 		background-color: #4CAF50;
 		color: white;
 		border-color: #4CAF50;
+	}
+
+	.file-button {
+		padding: 6px 10px;
+		text-align: left;
+		border: 1px solid #ddd;
+		border-radius: 4px;
+		background-color: white;
+		cursor: pointer;
+		font-size: 12px;
+		margin-bottom: 4px;
+		transition: all 0.2s;
+		width: 100%;
+	}
+
+	.file-button:hover {
+		background-color: #f0f0f0;
+	}
+
+	.file-button.active {
+		background-color: #666;
+		color: white;
+		border-color: #666;
 	}
 
 	.months-list {
@@ -412,6 +520,21 @@
 	.table-container {
 		flex: 1;
 		overflow: auto;
+	}
+
+	.pdf-viewer {
+		margin-bottom: 12px;
+		border: 1px solid #ddd;
+		border-radius: 8px;
+		overflow: hidden;
+		height: 400px;
+	}
+
+	.pdf-viewer iframe {
+		width: 100%;
+		height: 100%;
+		border: none;
+		background: #f9f9f9;
 	}
 
 	.transactions-table,

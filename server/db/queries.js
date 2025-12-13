@@ -22,7 +22,7 @@ export const transactionQueries = {
 	// Insert a new transaction
 	insert: (transaction) => {
 		const { date, post_date, amount, description, category, subcategory, 
-			account_type, transaction_type, card_number, reference_number, frequency } = transaction;
+			account_type, transaction_type, card_number, reference_number, frequency, statement_file_id } = transaction;
 		
 		// Extract month and year from date
 		const dateObj = new Date(date);
@@ -32,11 +32,11 @@ export const transactionQueries = {
 		return db.prepare(`
 			INSERT INTO transactions 
 			(date, post_date, amount, description, category, subcategory, 
-			 account_type, transaction_type, card_number, reference_number, frequency, month, year)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 account_type, transaction_type, card_number, reference_number, frequency, statement_file_id, month, year)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`).run(date, post_date || null, amount, description, category || null, subcategory || null,
 			account_type, transaction_type || null, card_number || null, reference_number || null,
-			frequency || null, month, year);
+			frequency || null, statement_file_id || null, month, year);
 	},
 
 	// Insert multiple transactions
@@ -44,8 +44,8 @@ export const transactionQueries = {
 		const insert = db.prepare(`
 			INSERT INTO transactions 
 			(date, post_date, amount, description, category, subcategory, 
-			 account_type, transaction_type, card_number, reference_number, frequency, month, year)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 account_type, transaction_type, card_number, reference_number, frequency, statement_file_id, month, year)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`);
 
 		const insertMany = db.transaction((transactions) => {
@@ -58,7 +58,8 @@ export const transactionQueries = {
 					txn.date, txn.post_date || null, txn.amount, txn.description,
 					txn.category || null, txn.subcategory || null, txn.account_type,
 					txn.transaction_type || null, txn.card_number || null,
-					txn.reference_number || null, txn.frequency || null, month, year
+					txn.reference_number || null, txn.frequency || null,
+					txn.statement_file_id || null, month, year
 				);
 			}
 		});
@@ -87,6 +88,15 @@ export const transactionQueries = {
 	// Delete a transaction
 	delete: (id) => {
 		return db.prepare('DELETE FROM transactions WHERE id = ?').run(id);
+	},
+
+	// Get transactions by statement file ID
+	getByFileId: (fileId) => {
+		return db.prepare(`
+			SELECT * FROM transactions 
+			WHERE statement_file_id = ?
+			ORDER BY date DESC, id DESC
+		`).all(fileId);
 	}
 };
 
@@ -229,6 +239,11 @@ export const statementFileQueries = {
 			INSERT INTO statement_files (filename, file_path, month, year)
 			VALUES (?, ?, ?, ?)
 		`).run(filename, file_path, month, year);
+	},
+
+	// Get a statement file by ID
+	getById: (id) => {
+		return db.prepare('SELECT * FROM statement_files WHERE id = ?').get(id);
 	},
 
 	// Delete a statement file record

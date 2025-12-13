@@ -1,6 +1,9 @@
 <script>
 	import { onMount } from 'svelte';
 	
+	// Declare params prop to silence SvelteKit warning
+	export const params = {};
+	
 	let accounts = [];
 	let loading = true;
 	let selectedYear = new Date().getFullYear();

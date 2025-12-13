@@ -1,6 +1,9 @@
 <script>
 	import { onMount } from 'svelte';
 	
+	// Declare params prop to silence SvelteKit warning
+	export const params = {};
+	
 	let activeTab = 'balance'; // 'balance', 'upload', 'merchant'
 	let merchantMappings = [];
 	let existingAccountNames = [];
@@ -20,6 +23,10 @@
 		year: new Date().getFullYear(),
 		file: null
 	};
+	
+	// Uploaded file info
+	let uploadedFile = null;
+	let extracting = false;
 
 	// Merchant mapping form
 	let merchantForm = {
@@ -103,7 +110,12 @@
 
 			const result = await response.json();
 			if (response.ok) {
-				alert(`PDF uploaded successfully! Extracted ${result.extractedTransactions} transactions.`);
+				uploadedFile = {
+					fileId: result.fileId,
+					filename: result.filename,
+					extracted: false
+				};
+				alert('PDF uploaded successfully! Click "Extract" to process transactions.');
 			} else {
 				alert('Error uploading PDF: ' + result.error);
 			}
@@ -112,6 +124,30 @@
 			alert('Error uploading PDF');
 		} finally {
 			loading = false;
+		}
+	}
+
+	async function extractTransactions() {
+		if (!uploadedFile) return;
+
+		extracting = true;
+		try {
+			const response = await fetch(`/api/upload/extract/${uploadedFile.fileId}`, {
+				method: 'POST'
+			});
+
+			const result = await response.json();
+			if (response.ok) {
+				uploadedFile.extracted = true;
+				alert(`Extraction completed! Found ${result.extractedTransactions} transactions, inserted ${result.insertedTransactions}.`);
+			} else {
+				alert('Error extracting: ' + result.error);
+			}
+		} catch (error) {
+			console.error('Error extracting transactions:', error);
+			alert('Error extracting transactions');
+		} finally {
+			extracting = false;
 		}
 	}
 
@@ -250,9 +286,32 @@
 					</div>
 					<div class="form-group">
 						<label>PDF File</label>
-						<input type="file" accept=".pdf" on:change={handleFileUpload} />
+						<input type="file" accept=".pdf" on:change={handleFileUpload} disabled={loading} />
 					</div>
-					<p class="help-text">Select the month this statement primarily represents. The PDF will be processed and transactions extracted.</p>
+					<p class="help-text">Select the month this statement primarily represents. Upload the PDF, then click "Extract" to process transactions.</p>
+					
+					{#if uploadedFile}
+						<div class="uploaded-file-info">
+							<div class="file-status">
+								<strong>Uploaded:</strong> {uploadedFile.filename}
+								{#if uploadedFile.extracted}
+									<span class="extracted-badge">✓ Extracted</span>
+								{/if}
+							</div>
+							{#if !uploadedFile.extracted}
+								<button 
+									type="button" 
+									class="extract-button" 
+									on:click={extractTransactions}
+									disabled={extracting || loading}
+								>
+									{extracting ? 'Extracting...' : 'Extract'}
+								</button>
+							{:else}
+								<p class="success-message">Transactions have been extracted and added to the database.</p>
+							{/if}
+						</div>
+					{/if}
 				</form>
 			</div>
 
@@ -477,6 +536,57 @@
 		font-style: italic;
 		padding: 20px;
 		text-align: center;
+	}
+
+	.uploaded-file-info {
+		margin-top: 20px;
+		padding: 15px;
+		background-color: #f5f5f5;
+		border-radius: 4px;
+		border: 1px solid #ddd;
+	}
+
+	.file-status {
+		margin-bottom: 10px;
+		font-size: 14px;
+	}
+
+	.extracted-badge {
+		display: inline-block;
+		margin-left: 10px;
+		padding: 4px 8px;
+		background-color: #4CAF50;
+		color: white;
+		border-radius: 3px;
+		font-size: 12px;
+		font-weight: 500;
+	}
+
+	.extract-button {
+		padding: 10px 20px;
+		background-color: #2196F3;
+		color: white;
+		border: none;
+		border-radius: 4px;
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 500;
+	}
+
+	.extract-button:hover:not(:disabled) {
+		background-color: #1976D2;
+	}
+
+	.extract-button:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+
+	.success-message {
+		color: #4CAF50;
+		font-size: 13px;
+		margin-top: 10px;
+		font-weight: 500;
 	}
 </style>
 

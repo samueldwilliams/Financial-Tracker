@@ -26,9 +26,9 @@ A personal finance tracking web application built with SvelteKit, Express.js, an
 npm install
 ```
 
-2. Start the Express server:
+2. Start the Express server (with auto-reload):
 ```bash
-npm run server
+npm run dev:server
 ```
 
 3. In a separate terminal, start the SvelteKit dev server:

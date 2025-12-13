@@ -19,10 +19,12 @@ Run this command to rebuild better-sqlite3:
 npm rebuild better-sqlite3
 ```
 
-Then start the server:
+Then start the server with auto-reload:
 ```bash
-npm run server
+npm run dev:server
 ```
+
+**Note:** Use `npm run dev:server` (not `npm run server`) to enable automatic reloading when you make changes to server files.
 
 ## Alternative: Using sql.js (Temporary Workaround)
 

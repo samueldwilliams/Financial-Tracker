@@ -7,7 +7,7 @@ const router = express.Router();
 // Get all statement files (for file library)
 router.get('/files', (req, res) => {
 	try {
-		const files = statementFileQueries.getAll();
+		const files = statementFileQueries.getAll().map(withFileUrl);
 		res.json(files);
 	} catch (error) {
 		res.status(500).json({ error: error.message });
@@ -18,7 +18,7 @@ router.get('/files', (req, res) => {
 router.get('/files/:year/:month', (req, res) => {
 	try {
 		const { year, month } = req.params;
-		const files = statementFileQueries.getByMonth(parseInt(year), parseInt(month));
+		const files = statementFileQueries.getByMonth(parseInt(year), parseInt(month)).map(withFileUrl);
 		res.json(files);
 	} catch (error) {
 		res.status(500).json({ error: error.message });
@@ -82,6 +82,19 @@ router.get('/account-names', (req, res) => {
 		res.status(500).json({ error: error.message });
 	}
 });
+
+function withFileUrl(file) {
+	// Convert absolute or relative path to a /uploads/... URL
+	if (!file?.file_path) return file;
+	const normalized = file.file_path.replace(/\\/g, '/');
+	const uploadsIdx = normalized.lastIndexOf('/uploads/');
+	if (uploadsIdx >= 0) {
+		const rel = normalized.slice(uploadsIdx + '/uploads'.length);
+		return { ...file, url: `/uploads${rel}` };
+	}
+	// Fallback: if stored path is already relative
+	return { ...file, url: `/uploads/${normalized}` };
+}
 
 export default router;
 
