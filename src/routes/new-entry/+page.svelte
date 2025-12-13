@@ -136,16 +136,25 @@
 				method: 'POST'
 			});
 
-			const result = await response.json();
+			let result;
+			try {
+				result = await response.json();
+			} catch (jsonError) {
+				const text = await response.text();
+				console.error('Failed to parse response:', text);
+				alert(`Error extracting: Server returned invalid response. Status: ${response.status}`);
+				return;
+			}
+
 			if (response.ok) {
 				uploadedFile.extracted = true;
 				alert(`Extraction completed! Found ${result.extractedTransactions} transactions, inserted ${result.insertedTransactions}.`);
 			} else {
-				alert('Error extracting: ' + result.error);
+				alert('Error extracting: ' + (result.error || `Status ${response.status}`));
 			}
 		} catch (error) {
 			console.error('Error extracting transactions:', error);
-			alert('Error extracting transactions');
+			alert('Error extracting transactions: ' + error.message);
 		} finally {
 			extracting = false;
 		}

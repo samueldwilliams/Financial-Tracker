@@ -1,13 +1,29 @@
 import express from 'express';
 import { statementFileQueries, transactionQueries, accountBalanceQueries } from '../db/queries.js';
+import db from '../db/database.js';
 import XLSX from 'xlsx';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const router = express.Router();
 
 // Get all statement files (for file library)
 router.get('/files', (req, res) => {
 	try {
-		const files = statementFileQueries.getAll().map(withFileUrl);
+		const files = statementFileQueries.getAll().map(file => {
+			const fileWithUrl = withFileUrl(file);
+			// Check if this file has extracted transactions
+			const extractedTransactions = transactionQueries.getByFileId(file.id);
+			return {
+				...fileWithUrl,
+				hasExtractions: extractedTransactions.length > 0,
+				extractionCount: extractedTransactions.length
+			};
+		});
 		res.json(files);
 	} catch (error) {
 		res.status(500).json({ error: error.message });
@@ -79,6 +95,44 @@ router.get('/account-names', (req, res) => {
 		const accounts = accountBalanceQueries.getUniqueAccountNames();
 		res.json(accounts.map(a => a.account_name));
 	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
+
+// Delete a statement file
+router.delete('/files/:id', (req, res) => {
+	try {
+		const { id } = req.params;
+		const fileId = parseInt(id);
+		
+		// Get the file record first
+		const file = statementFileQueries.getById(fileId);
+		if (!file) {
+			return res.status(404).json({ error: 'File not found' });
+		}
+		
+		// Delete associated transactions
+		// The foreign key constraint will set statement_file_id to NULL, but we'll delete them to clean up
+		const deleteTransactions = db.prepare('DELETE FROM transactions WHERE statement_file_id = ?');
+		deleteTransactions.run(fileId);
+		
+		// Delete the physical file from filesystem
+		if (file.file_path && fs.existsSync(file.file_path)) {
+			try {
+				fs.unlinkSync(file.file_path);
+			} catch (fsError) {
+				console.error('Error deleting file from filesystem:', fsError);
+				// Continue with database deletion even if file deletion fails
+			}
+		}
+		
+		// Delete the database record
+		statementFileQueries.delete(fileId);
+		
+		res.json({ success: true, message: 'File deleted successfully' });
+	} catch (error) {
+		console.error('Error deleting file:', error);
 		res.status(500).json({ error: error.message });
 	}
 });

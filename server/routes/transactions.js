@@ -24,11 +24,24 @@ router.get('/all', (req, res) => {
 	}
 });
 
+// Get transactions by file ID
+router.get('/file/:fileId', (req, res) => {
+	try {
+		const { fileId } = req.params;
+		const transactions = transactionQueries.getByFileId(parseInt(fileId));
+		res.json(transactions);
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
 // Create a new transaction
 router.post('/', (req, res) => {
 	try {
-		const result = transactionQueries.insert(req.body);
-		res.json({ id: result.lastInsertRowid, ...req.body });
+		// Apply merchant mapping if description matches a pattern
+		const transactionWithMapping = applyMerchantMapping(req.body);
+		const result = transactionQueries.insert(transactionWithMapping);
+		res.json({ id: result.lastInsertRowid, ...transactionWithMapping });
 	} catch (error) {
 		res.status(500).json({ error: error.message });
 	}
@@ -38,8 +51,10 @@ router.post('/', (req, res) => {
 router.post('/bulk', (req, res) => {
 	try {
 		const transactions = req.body.transactions || [];
-		transactionQueries.insertMany(transactions);
-		res.json({ message: `Inserted ${transactions.length} transactions` });
+		// Apply merchant mappings to all transactions
+		const transactionsWithMappings = applyMerchantMappings(transactions);
+		transactionQueries.insertMany(transactionsWithMappings);
+		res.json({ message: `Inserted ${transactionsWithMappings.length} transactions` });
 	} catch (error) {
 		res.status(500).json({ error: error.message });
 	}
@@ -88,7 +103,20 @@ router.post('/merchant-mappings', (req, res) => {
 	try {
 		const { merchant_pattern, category, subcategory, frequency } = req.body;
 		const result = merchantMappingQueries.insert(merchant_pattern, category, subcategory, frequency);
-		res.json({ id: result.lastInsertRowid, ...req.body });
+		
+		// Apply to existing transactions (backwards compatibility)
+		const updateResult = transactionQueries.updateByMerchantPattern(
+			merchant_pattern, 
+			category, 
+			subcategory, 
+			frequency
+		);
+		
+		res.json({ 
+			id: result.lastInsertRowid, 
+			...req.body,
+			updatedExistingTransactions: updateResult.changes 
+		});
 	} catch (error) {
 		res.status(500).json({ error: error.message });
 	}
@@ -98,11 +126,36 @@ router.post('/merchant-mappings', (req, res) => {
 router.put('/merchant-mappings/:id', (req, res) => {
 	try {
 		const { id } = req.params;
+		const mapping = merchantMappingQueries.getById(parseInt(id));
+		if (!mapping) {
+			return res.status(404).json({ error: 'Mapping not found' });
+		}
+		
 		const result = merchantMappingQueries.update(parseInt(id), req.body);
 		if (result.changes === 0) {
 			return res.status(404).json({ error: 'Mapping not found' });
 		}
-		res.json({ message: 'Mapping updated' });
+		
+		// Get updated mapping to get the pattern and new values
+		const updatedMapping = merchantMappingQueries.getById(parseInt(id));
+		
+		// Apply to existing transactions (backwards compatibility)
+		// Use updated values from request body, fallback to existing mapping values
+		const category = req.body.category !== undefined ? req.body.category : updatedMapping.category;
+		const subcategory = req.body.subcategory !== undefined ? req.body.subcategory : updatedMapping.subcategory;
+		const frequency = req.body.frequency !== undefined ? req.body.frequency : updatedMapping.frequency;
+		
+		const updateResult = transactionQueries.updateByMerchantPattern(
+			updatedMapping.merchant_pattern,
+			category,
+			subcategory,
+			frequency
+		);
+		
+		res.json({ 
+			message: 'Mapping updated',
+			updatedExistingTransactions: updateResult.changes 
+		});
 	} catch (error) {
 		res.status(500).json({ error: error.message });
 	}

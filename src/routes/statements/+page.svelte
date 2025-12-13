@@ -1,5 +1,5 @@
 <script>
-	import { onMount } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	
 	// Declare params prop to silence SvelteKit warning
 	export const params = {};
@@ -7,14 +7,19 @@
 	let months = [];
 	let accountNames = [];
 	let statementFiles = [];
+	let extractedFiles = []; // Files that have been extracted
 	let selectedYear = null;
 	let selectedMonth = null;
 	let selectedAccount = null;
 	let selectedFile = null;
+	let selectedExtraction = null; // Selected extracted transaction set
 	let transactions = [];
 	let accountBalances = [];
 	let loading = true;
-	let viewMode = 'transactions'; // 'transactions' or 'balances'
+	let viewMode = 'transactions'; // 'transactions', 'balances', or 'pdf'
+	let deleteModalOpen = false;
+	let fileToDelete = null;
+	let deleting = false;
 
 	const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -66,7 +71,10 @@
 		try {
 			const response = await fetch('/api/statements/files');
 			if (response.ok) {
-				statementFiles = await response.json();
+				const allFiles = await response.json();
+				statementFiles = allFiles;
+				// Separate files with extractions
+				extractedFiles = allFiles.filter(file => file.hasExtractions);
 			}
 		} catch (error) {
 			console.error('Error loading files:', error);
@@ -110,10 +118,10 @@
 		}
 	}
 
-	function groupFilesByAccount() {
+	function groupFilesByAccount(filesToGroup = statementFiles) {
 		// If filenames contain account info, adjust grouping. Here we group by filename prefix before first '_'
 		const grouped = {};
-		for (const file of statementFiles) {
+		for (const file of filesToGroup) {
 			const base = file.filename || '';
 			const account = (base.split('_')[0] || 'Unknown').trim();
 			if (!grouped[account]) grouped[account] = [];
@@ -125,10 +133,38 @@
 	function selectFile(file) {
 		selectedFile = file;
 		selectedAccount = null;
+		selectedExtraction = null;
+		selectedYear = null;
+		selectedMonth = null;
+		viewMode = 'pdf';
+		transactions = [];
+	}
+
+	async function selectExtraction(file) {
+		selectedExtraction = file;
+		selectedFile = null;
+		selectedAccount = null;
 		selectedYear = file.year;
 		selectedMonth = file.month;
 		viewMode = 'transactions';
-		selectMonth(file.year, file.month); // load transactions for that month
+		loading = true;
+		
+		try {
+			// Load transactions for this specific file
+			const response = await fetch(`/api/transactions/file/${file.id}`);
+			if (response.ok) {
+				transactions = await response.json();
+			} else {
+				// Fallback to month-based if file-specific endpoint doesn't exist
+				await selectMonth(file.year, file.month);
+			}
+		} catch (error) {
+			console.error('Error loading extracted transactions:', error);
+			// Fallback to month-based
+			await selectMonth(file.year, file.month);
+		} finally {
+			loading = false;
+		}
 	}
 
 	async function exportToExcel() {
@@ -162,6 +198,77 @@
 		const date = new Date(timestamp);
 		return date.toLocaleDateString() + ' ' + date.toLocaleTimeString();
 	}
+
+	function openDeleteModal(file, event) {
+		event.stopPropagation(); // Prevent file selection
+		fileToDelete = file;
+		deleteModalOpen = true;
+	}
+
+	function closeDeleteModal() {
+		deleteModalOpen = false;
+		fileToDelete = null;
+	}
+
+	// Handle Escape key to close modal
+	let escapeHandler = null;
+	$: {
+		if (deleteModalOpen && !escapeHandler) {
+			escapeHandler = (e) => {
+				if (e.key === 'Escape') {
+					closeDeleteModal();
+				}
+			};
+			window.addEventListener('keydown', escapeHandler);
+		} else if (!deleteModalOpen && escapeHandler) {
+			window.removeEventListener('keydown', escapeHandler);
+			escapeHandler = null;
+		}
+	}
+
+	onDestroy(() => {
+		if (escapeHandler) {
+			window.removeEventListener('keydown', escapeHandler);
+		}
+	});
+
+	async function confirmDelete() {
+		if (!fileToDelete || deleting) return;
+		
+		deleting = true;
+		try {
+			const response = await fetch(`/api/statements/files/${fileToDelete.id}`, {
+				method: 'DELETE'
+			});
+			
+			if (response.ok) {
+				// Remove file from local state
+				statementFiles = statementFiles.filter(f => f.id !== fileToDelete.id);
+				extractedFiles = extractedFiles.filter(f => f.id !== fileToDelete.id);
+				
+				// Clear selection if deleted file was selected
+				if (selectedFile && selectedFile.id === fileToDelete.id) {
+					selectedFile = null;
+					viewMode = 'transactions';
+				}
+				if (selectedExtraction && selectedExtraction.id === fileToDelete.id) {
+					selectedExtraction = null;
+					viewMode = 'transactions';
+					transactions = [];
+				}
+				
+				closeDeleteModal();
+			} else {
+				const error = await response.json();
+				alert(`Error deleting file: ${error.error || 'Unknown error'}`);
+			}
+		} catch (error) {
+			console.error('Error deleting file:', error);
+			alert('Error deleting file. Please try again.');
+		} finally {
+			deleting = false;
+		}
+	}
 </script>
 
 <div class="statements-page">
@@ -184,21 +291,61 @@
 			</div>
 		{/if}
 
-		<!-- Statement Files Section -->
+		<!-- PDF Uploads Section -->
 		{#if statementFiles.length > 0}
-			<div class="section-header">Statement Files</div>
+			<div class="section-header">PDF Uploads</div>
 			<div class="files-folder">
 				{#each Object.entries(groupFilesByAccount()) as [account, files]}
 					<div class="file-group">
 						<div class="file-group-name">📁 {account}</div>
 						{#each files as file}
-							<button
-								class="file-button"
-								class:active={selectedFile && selectedFile.id === file.id}
-								on:click={() => selectFile(file)}
-							>
-								{file.filename} ({monthNames[file.month - 1]} {file.year})
-							</button>
+							<div class="file-item">
+								<button
+									class="file-button"
+									class:active={selectedFile && selectedFile.id === file.id}
+									on:click={() => selectFile(file)}
+								>
+									📄 {file.filename} ({monthNames[file.month - 1]} {file.year})
+								</button>
+								<button
+									class="delete-button"
+									on:click={(e) => openDeleteModal(file, e)}
+									title="Delete file"
+								>
+									×
+								</button>
+							</div>
+						{/each}
+					</div>
+				{/each}
+			</div>
+		{/if}
+
+		<!-- Extracted Transactions Section -->
+		{#if extractedFiles.length > 0}
+			<div class="section-header">Extracted Transactions</div>
+			<div class="files-folder">
+				{#each Object.entries(groupFilesByAccount(extractedFiles)) as [account, files]}
+					<div class="file-group">
+						<div class="file-group-name">📁 {account}</div>
+						{#each files as file}
+							<div class="file-item">
+								<button
+									class="file-button extraction-button"
+									class:active={selectedExtraction && selectedExtraction.id === file.id}
+									on:click={() => selectExtraction(file)}
+								>
+									📊 {file.filename} ({monthNames[file.month - 1]} {file.year})
+									<span class="extraction-count">({file.extractionCount} transactions)</span>
+								</button>
+								<button
+									class="delete-button"
+									on:click={(e) => openDeleteModal(file, e)}
+									title="Delete file"
+								>
+									×
+								</button>
+							</div>
 						{/each}
 					</div>
 				{/each}
@@ -270,11 +417,29 @@
 					<div class="empty-state">No balance history found for this account.</div>
 				{/if}
 			</div>
-		{:else if viewMode === 'transactions' && selectedYear && selectedMonth}
+		{:else if viewMode === 'pdf' && selectedFile && selectedFile.url}
+			<!-- Show PDF only when a PDF file is selected -->
 			<div class="table-container">
-				{#if selectedFile && selectedFile.url}
-					<div class="pdf-viewer">
-						<iframe src={selectedFile.url} title="Statement PDF" />
+				<div class="pdf-viewer">
+					<iframe src={selectedFile.url} title="Statement PDF" />
+				</div>
+				<div class="pdf-info">
+					<p><strong>File:</strong> {selectedFile.filename}</p>
+					<p><strong>Uploaded:</strong> {formatDate(selectedFile.uploaded_at)}</p>
+					{#if selectedFile.hasExtractions}
+						<p class="extraction-status" style="background-color: #e8f5e9; color: #2e7d32;">✓ This file has been extracted ({selectedFile.extractionCount} transactions)</p>
+					{:else}
+						<p class="extraction-status" style="background-color: #fff3e0; color: #e65100;">⚠ This file has not been extracted yet. Go to "New Entry" to extract transactions.</p>
+					{/if}
+				</div>
+			</div>
+		{:else if viewMode === 'transactions' && selectedYear && selectedMonth}
+			<!-- Show extracted transactions -->
+			<div class="table-container">
+				{#if selectedExtraction}
+					<div class="extraction-header">
+						<h3>Extracted from: {selectedExtraction.filename}</h3>
+						<p>{selectedExtraction.extractionCount} transactions extracted</p>
 					</div>
 				{/if}
 				<table class="transactions-table">
@@ -314,14 +479,49 @@
 					</tbody>
 				</table>
 				{#if transactions.length === 0}
-					<div class="empty-state">No transactions found for this month.</div>
+					<div class="empty-state">No transactions found.</div>
 				{/if}
 			</div>
 		{:else}
-			<div class="empty-state">Select an account or month to view data</div>
+			<div class="empty-state">Select a PDF, extracted transaction set, account, or month to view data</div>
 		{/if}
 	</div>
 </div>
+
+<!-- Delete Confirmation Modal -->
+{#if deleteModalOpen}
+	<div 
+		class="modal-overlay" 
+		role="dialog" 
+		aria-modal="true"
+		aria-labelledby="delete-modal-title"
+	>
+		<button 
+			class="modal-backdrop" 
+			on:click={closeDeleteModal}
+			aria-label="Close modal"
+		></button>
+		<div class="modal-content" role="document">
+			<h3 id="delete-modal-title">Delete File</h3>
+			<p>Are you sure you want to delete <strong>{fileToDelete?.filename}</strong>?</p>
+			{#if fileToDelete?.hasExtractions}
+				<p class="warning-text">
+					⚠️ This file has {fileToDelete.extractionCount} extracted transaction{fileToDelete.extractionCount !== 1 ? 's' : ''}. 
+					Deleting this file will also delete all associated transactions.
+				</p>
+			{/if}
+			<p class="warning-text">This action cannot be undone.</p>
+			<div class="modal-actions">
+				<button class="cancel-button" on:click={closeDeleteModal} disabled={deleting}>
+					Cancel
+				</button>
+				<button class="delete-confirm-button" on:click={confirmDelete} disabled={deleting}>
+					{deleting ? 'Deleting...' : 'Delete'}
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
 
 <style>
 	.statements-page {
@@ -427,6 +627,30 @@
 		background-color: #666;
 		color: white;
 		border-color: #666;
+	}
+
+	.extraction-button {
+		background-color: #e8f5e9;
+		border-color: #4CAF50;
+	}
+
+	.extraction-button:hover {
+		background-color: #c8e6c9;
+	}
+
+	.extraction-button.active {
+		background-color: #4CAF50;
+		color: white;
+	}
+
+	.extraction-count {
+		font-size: 11px;
+		color: #666;
+		margin-left: 5px;
+	}
+
+	.extraction-button.active .extraction-count {
+		color: rgba(255, 255, 255, 0.9);
 	}
 
 	.months-list {
@@ -537,6 +761,46 @@
 		background: #f9f9f9;
 	}
 
+	.pdf-info {
+		margin-top: 15px;
+		padding: 15px;
+		background-color: #f5f5f5;
+		border-radius: 4px;
+		font-size: 13px;
+	}
+
+	.pdf-info p {
+		margin: 5px 0;
+	}
+
+	.extraction-status {
+		margin-top: 10px;
+		padding: 8px;
+		border-radius: 4px;
+		font-weight: 500;
+	}
+
+	.extraction-header {
+		margin-bottom: 15px;
+		padding: 12px;
+		background-color: #e3f2fd;
+		border-radius: 4px;
+		border-left: 4px solid #2196F3;
+	}
+
+	.extraction-header h3 {
+		margin: 0 0 5px 0;
+		font-size: 14px;
+		font-weight: 600;
+		color: #1976D2;
+	}
+
+	.extraction-header p {
+		margin: 0;
+		font-size: 12px;
+		color: #666;
+	}
+
 	.transactions-table,
 	.balances-table {
 		width: 100%;
@@ -571,6 +835,152 @@
 		text-align: center;
 		padding: 40px;
 		color: #666;
+	}
+
+	.file-item {
+		position: relative;
+		display: flex;
+		align-items: center;
+		margin-bottom: 4px;
+	}
+
+	.file-item .file-button {
+		flex: 1;
+		margin-bottom: 0;
+	}
+
+	.delete-button {
+		position: absolute;
+		right: 5px;
+		top: 50%;
+		transform: translateY(-50%);
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+		border: none;
+		background-color: #ff4444;
+		color: white;
+		cursor: pointer;
+		font-size: 18px;
+		line-height: 1;
+		padding: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		opacity: 0;
+		transition: opacity 0.2s, background-color 0.2s;
+		z-index: 10;
+	}
+
+	.file-item:hover .delete-button {
+		opacity: 1;
+	}
+
+	.delete-button:hover {
+		background-color: #cc0000;
+	}
+
+	.delete-button:active {
+		background-color: #990000;
+	}
+
+	.modal-overlay {
+		position: fixed;
+		top: 0;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 1000;
+	}
+
+	.modal-backdrop {
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		background-color: rgba(0, 0, 0, 0.5);
+		border: none;
+		cursor: pointer;
+		padding: 0;
+		margin: 0;
+	}
+
+	.modal-content {
+		background-color: white;
+		border-radius: 8px;
+		padding: 24px;
+		max-width: 500px;
+		width: 90%;
+		box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+		position: relative;
+		z-index: 1001;
+	}
+
+	.modal-content h3 {
+		margin: 0 0 16px 0;
+		font-size: 20px;
+		color: #333;
+	}
+
+	.modal-content p {
+		margin: 12px 0;
+		color: #666;
+		line-height: 1.5;
+	}
+
+	.warning-text {
+		color: #d32f2f !important;
+		font-weight: 500;
+		background-color: #ffebee;
+		padding: 10px;
+		border-radius: 4px;
+		border-left: 3px solid #d32f2f;
+	}
+
+	.modal-actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: 12px;
+		margin-top: 24px;
+	}
+
+	.cancel-button,
+	.delete-confirm-button {
+		padding: 10px 20px;
+		border: none;
+		border-radius: 4px;
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 500;
+		transition: background-color 0.2s;
+	}
+
+	.cancel-button {
+		background-color: #e0e0e0;
+		color: #333;
+	}
+
+	.cancel-button:hover:not(:disabled) {
+		background-color: #d0d0d0;
+	}
+
+	.delete-confirm-button {
+		background-color: #d32f2f;
+		color: white;
+	}
+
+	.delete-confirm-button:hover:not(:disabled) {
+		background-color: #b71c1c;
+	}
+
+	.cancel-button:disabled,
+	.delete-confirm-button:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
 	}
 </style>
 

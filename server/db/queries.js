@@ -97,6 +97,25 @@ export const transactionQueries = {
 			WHERE statement_file_id = ?
 			ORDER BY date DESC, id DESC
 		`).all(fileId);
+	},
+
+	// Update transactions by merchant pattern (for backwards compatibility)
+	updateByMerchantPattern: (pattern, category, subcategory, frequency) => {
+		// Only update transactions that match the pattern and don't already have a category
+		// (to preserve manual edits). You can remove the category IS NULL condition
+		// if you want to overwrite existing categories.
+		const update = db.prepare(`
+			UPDATE transactions 
+			SET category = ?,
+			    subcategory = COALESCE(?, subcategory),
+			    frequency = COALESCE(?, frequency)
+			WHERE UPPER(description) LIKE ? 
+			  AND category IS NULL
+		`);
+		
+		const patternUpper = `%${pattern.trim().toUpperCase()}%`;
+		const result = update.run(category, subcategory || null, frequency || null, patternUpper);
+		return result;
 	}
 };
 
@@ -160,13 +179,27 @@ export const merchantMappingQueries = {
 		return db.prepare('SELECT * FROM merchant_mappings WHERE merchant_pattern = ?').get(pattern);
 	},
 
+	// Get a mapping by ID
+	getById: (id) => {
+		return db.prepare('SELECT * FROM merchant_mappings WHERE id = ?').get(id);
+	},
+
 	// Find matching merchant (case-insensitive partial match)
 	findMatch: (description) => {
-		const mappings = db.prepare('SELECT * FROM merchant_mappings').all();
-		const upperDesc = description.toUpperCase();
+		if (!description || typeof description !== 'string') {
+			return null;
+		}
 		
+		const mappings = db.prepare('SELECT * FROM merchant_mappings ORDER BY LENGTH(merchant_pattern) DESC').all();
+		// Normalize description: trim and convert to uppercase
+		const normalizedDesc = description.trim().toUpperCase();
+		
+		// Try to find a match, prioritizing longer patterns (more specific matches first)
 		for (const mapping of mappings) {
-			if (upperDesc.includes(mapping.merchant_pattern.toUpperCase())) {
+			if (!mapping.merchant_pattern) continue;
+			
+			const normalizedPattern = mapping.merchant_pattern.trim().toUpperCase();
+			if (normalizedPattern && normalizedDesc.includes(normalizedPattern)) {
 				return mapping;
 			}
 		}
