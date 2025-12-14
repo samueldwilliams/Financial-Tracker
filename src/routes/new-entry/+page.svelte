@@ -161,6 +161,12 @@
 	}
 
 	async function submitMerchantMapping() {
+		// Validate required fields
+		if (!merchantForm.merchant_pattern || !merchantForm.category) {
+			alert('Please fill in Merchant Pattern and Category (required fields)');
+			return;
+		}
+
 		loading = true;
 		try {
 			const response = await fetch('/api/transactions/merchant-mappings', {
@@ -169,8 +175,21 @@
 				body: JSON.stringify(merchantForm)
 			});
 
+			let result;
+			try {
+				result = await response.json();
+			} catch (jsonError) {
+				const text = await response.text();
+				console.error('Failed to parse response:', text);
+				alert(`Error creating mapping: Server returned invalid response. Status: ${response.status}`);
+				return;
+			}
+
 			if (response.ok) {
-				alert('Merchant mapping created!');
+				const message = result.updatedExistingTransactions > 0
+					? `Merchant mapping created! Applied to ${result.updatedExistingTransactions} existing transaction(s).`
+					: 'Merchant mapping created!';
+				alert(message);
 				merchantForm = {
 					merchant_pattern: '',
 					category: '',
@@ -178,10 +197,12 @@
 					frequency: ''
 				};
 				await loadMerchantMappings();
+			} else {
+				alert('Error creating mapping: ' + (result.error || `Status ${response.status}`));
 			}
 		} catch (error) {
 			console.error('Error creating mapping:', error);
-			alert('Error creating mapping');
+			alert('Error creating mapping: ' + error.message);
 		} finally {
 			loading = false;
 		}
@@ -200,6 +221,50 @@
 			}
 		} catch (error) {
 			console.error('Error deleting mapping:', error);
+		}
+	}
+
+	async function applyMerchantMapping(id) {
+		loading = true;
+		try {
+			const response = await fetch(`/api/transactions/merchant-mappings/${id}/apply`, {
+				method: 'POST'
+			});
+
+			const result = await response.json();
+			if (response.ok) {
+				alert(`Mapping applied! Updated ${result.updatedTransactions} transaction(s).`);
+			} else {
+				alert('Error applying mapping: ' + (result.error || `Status ${response.status}`));
+			}
+		} catch (error) {
+			console.error('Error applying mapping:', error);
+			alert('Error applying mapping: ' + error.message);
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function applyAllMappings() {
+		if (!confirm('Apply all merchant mappings to existing transactions? This will update transactions that match the patterns.')) return;
+
+		loading = true;
+		try {
+			const response = await fetch('/api/transactions/merchant-mappings/apply-all', {
+				method: 'POST'
+			});
+
+			const result = await response.json();
+			if (response.ok) {
+				alert(`All mappings applied! Updated ${result.updatedTransactions} transaction(s) across ${result.mappingsProcessed} mapping(s).`);
+			} else {
+				alert('Error applying mappings: ' + (result.error || `Status ${response.status}`));
+			}
+		} catch (error) {
+			console.error('Error applying mappings:', error);
+			alert('Error applying mappings: ' + error.message);
+		} finally {
+			loading = false;
 		}
 	}
 
@@ -356,7 +421,18 @@
 				</form>
 
 				<div class="mappings-list">
-					<h3>Existing Mappings</h3>
+					<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;">
+						<h3 style="margin: 0;">Existing Mappings</h3>
+						{#if merchantMappings.length > 0}
+							<button 
+								class="apply-all-btn" 
+								on:click={applyAllMappings}
+								disabled={loading}
+							>
+								Apply All to Existing Transactions
+							</button>
+						{/if}
+					</div>
 					{#if merchantMappings.length === 0}
 						<p class="empty">No merchant mappings yet. Create one above.</p>
 					{:else}
@@ -378,9 +454,14 @@
 										<td>{mapping.subcategory || '-'}</td>
 										<td>{mapping.frequency || '-'}</td>
 										<td>
-											<button class="delete-btn" on:click={() => deleteMerchantMapping(mapping.id)}>
-												Delete
-											</button>
+											<div class="action-buttons">
+												<button class="apply-btn" on:click={() => applyMerchantMapping(mapping.id)} disabled={loading}>
+													Apply
+												</button>
+												<button class="delete-btn" on:click={() => deleteMerchantMapping(mapping.id)} disabled={loading}>
+													Delete
+												</button>
+											</div>
 										</td>
 									</tr>
 								{/each}
@@ -526,6 +607,50 @@
 		border-bottom: 1px solid #eee;
 	}
 
+	.action-buttons {
+		display: flex;
+		gap: 8px;
+	}
+
+	.apply-btn {
+		padding: 6px 12px;
+		background-color: #2196F3;
+		color: white;
+		border: none;
+		border-radius: 4px;
+		cursor: pointer;
+		font-size: 12px;
+	}
+
+	.apply-btn:hover:not(:disabled) {
+		background-color: #1976D2;
+	}
+
+	.apply-btn:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+
+	.apply-all-btn {
+		padding: 8px 16px;
+		background-color: #2196F3;
+		color: white;
+		border: none;
+		border-radius: 4px;
+		cursor: pointer;
+		font-size: 13px;
+		font-weight: 500;
+	}
+
+	.apply-all-btn:hover:not(:disabled) {
+		background-color: #1976D2;
+	}
+
+	.apply-all-btn:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
+	}
+
 	.delete-btn {
 		padding: 6px 12px;
 		background-color: #f44336;
@@ -536,8 +661,13 @@
 		font-size: 12px;
 	}
 
-	.delete-btn:hover {
+	.delete-btn:hover:not(:disabled) {
 		background-color: #da190b;
+	}
+
+	.delete-btn:disabled {
+		opacity: 0.6;
+		cursor: not-allowed;
 	}
 
 	.empty {

@@ -175,5 +175,56 @@ router.delete('/merchant-mappings/:id', (req, res) => {
 	}
 });
 
+// Apply a specific merchant mapping to existing transactions
+router.post('/merchant-mappings/:id/apply', (req, res) => {
+	try {
+		const { id } = req.params;
+		const mapping = merchantMappingQueries.getById(parseInt(id));
+		if (!mapping) {
+			return res.status(404).json({ error: 'Mapping not found' });
+		}
+		
+		const updateResult = transactionQueries.updateByMerchantPattern(
+			mapping.merchant_pattern,
+			mapping.category,
+			mapping.subcategory,
+			mapping.frequency
+		);
+		
+		res.json({ 
+			message: 'Mapping applied to existing transactions',
+			updatedTransactions: updateResult.changes 
+		});
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
+// Apply all merchant mappings to existing transactions
+router.post('/merchant-mappings/apply-all', (req, res) => {
+	try {
+		const mappings = merchantMappingQueries.getAll();
+		let totalUpdated = 0;
+		
+		for (const mapping of mappings) {
+			const updateResult = transactionQueries.updateByMerchantPattern(
+				mapping.merchant_pattern,
+				mapping.category,
+				mapping.subcategory,
+				mapping.frequency
+			);
+			totalUpdated += updateResult.changes;
+		}
+		
+		res.json({ 
+			message: 'All mappings applied to existing transactions',
+			updatedTransactions: totalUpdated,
+			mappingsProcessed: mappings.length
+		});
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
 export default router;
 
