@@ -41,10 +41,12 @@ router.get('/files/:year/:month', (req, res) => {
 	}
 });
 
-// Get unique months/years for file library navigation
+// Get unique months/years for transactions by month navigation
+// This uses transactions table so it shows all months that have transactions,
+// not just months when statements were uploaded
 router.get('/months', (req, res) => {
 	try {
-		const months = statementFileQueries.getMonths();
+		const months = transactionQueries.getMonths();
 		res.json(months);
 	} catch (error) {
 		res.status(500).json({ error: error.message });

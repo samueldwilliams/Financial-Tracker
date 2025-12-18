@@ -20,6 +20,13 @@
 	let deleteModalOpen = false;
 	let fileToDelete = null;
 	let deleting = false;
+	
+	// Track expanded state for year/month folders (separate for PDF Uploads, Extracted Transactions, and Transactions by Month)
+	let expandedYearsPDF = {}; // Object with year numbers as keys, true/false as values (for PDF Uploads)
+	let expandedMonthsPDF = {}; // Object with "year-month" strings as keys, true/false as values (for PDF Uploads)
+	let expandedYearsExtracted = {}; // Object with year numbers as keys, true/false as values (for Extracted Transactions)
+	let expandedMonthsExtracted = {}; // Object with "year-month" strings as keys, true/false as values (for Extracted Transactions)
+	let expandedYearsMonths = {}; // Object with year numbers as keys, true/false as values (for Transactions by Month)
 
 	const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -78,6 +85,8 @@
 			}
 		} catch (error) {
 			console.error('Error loading files:', error);
+		} finally {
+			loading = false;
 		}
 	}
 
@@ -118,16 +127,65 @@
 		}
 	}
 
-	function groupFilesByAccount(filesToGroup = statementFiles) {
-		// If filenames contain account info, adjust grouping. Here we group by filename prefix before first '_'
+	// Group files by year, then by month (using the month/year from upload form)
+	function groupFilesByYearMonth(filesToGroup = statementFiles) {
 		const grouped = {};
 		for (const file of filesToGroup) {
-			const base = file.filename || '';
-			const account = (base.split('_')[0] || 'Unknown').trim();
-			if (!grouped[account]) grouped[account] = [];
-			grouped[account].push(file);
+			const year = file.year;
+			const month = file.month;
+			
+			if (!grouped[year]) {
+				grouped[year] = {};
+			}
+			if (!grouped[year][month]) {
+				grouped[year][month] = [];
+			}
+			grouped[year][month].push(file);
 		}
 		return grouped;
+	}
+	
+	function toggleYearPDF(year) {
+		const currentValue = expandedYearsPDF[year] || false;
+		expandedYearsPDF = { ...expandedYearsPDF, [year]: !currentValue };
+		// Also collapse all months in this year when collapsing
+		if (!expandedYearsPDF[year]) {
+			const newExpandedMonths = { ...expandedMonthsPDF };
+			for (let month = 1; month <= 12; month++) {
+				delete newExpandedMonths[`${year}-${month}`];
+			}
+			expandedMonthsPDF = newExpandedMonths;
+		}
+	}
+	
+	function toggleMonthPDF(year, month) {
+		const key = `${year}-${month}`;
+		const currentValue = expandedMonthsPDF[key] || false;
+		expandedMonthsPDF = { ...expandedMonthsPDF, [key]: !currentValue };
+	}
+	
+	function toggleYearExtracted(year) {
+		const currentValue = expandedYearsExtracted[year] || false;
+		expandedYearsExtracted = { ...expandedYearsExtracted, [year]: !currentValue };
+		// Also collapse all months in this year when collapsing
+		if (!expandedYearsExtracted[year]) {
+			const newExpandedMonths = { ...expandedMonthsExtracted };
+			for (let month = 1; month <= 12; month++) {
+				delete newExpandedMonths[`${year}-${month}`];
+			}
+			expandedMonthsExtracted = newExpandedMonths;
+		}
+	}
+	
+	function toggleMonthExtracted(year, month) {
+		const key = `${year}-${month}`;
+		const currentValue = expandedMonthsExtracted[key] || false;
+		expandedMonthsExtracted = { ...expandedMonthsExtracted, [key]: !currentValue };
+	}
+	
+	function toggleYearMonths(year) {
+		const currentValue = expandedYearsMonths[year] || false;
+		expandedYearsMonths = { ...expandedYearsMonths, [year]: !currentValue };
 	}
 
 	function selectFile(file) {
@@ -138,6 +196,7 @@
 		selectedMonth = null;
 		viewMode = 'pdf';
 		transactions = [];
+		loading = false; // Ensure loading is false when selecting a file
 	}
 
 	async function selectExtraction(file) {
@@ -291,31 +350,32 @@
 			</div>
 		{/if}
 
-		<!-- PDF Uploads Section -->
-		{#if statementFiles.length > 0}
-			<div class="section-header">PDF Uploads</div>
-			<div class="files-folder">
-				{#each Object.entries(groupFilesByAccount()) as [account, files]}
-					<div class="file-group">
-						<div class="file-group-name">📁 {account}</div>
-						{#each files as file}
-							<div class="file-item">
-								<button
-									class="file-button"
-									class:active={selectedFile && selectedFile.id === file.id}
-									on:click={() => selectFile(file)}
-								>
-									📄 {file.filename} ({monthNames[file.month - 1]} {file.year})
-								</button>
-								<button
-									class="delete-button"
-									on:click={(e) => openDeleteModal(file, e)}
-									title="Delete file"
-								>
-									×
-								</button>
+		<!-- Transactions by Month Section -->
+		{#if months.length > 0}
+			<div class="section-header">Transactions by Month</div>
+			<div class="months-list">
+				{#each months as { year, months: yearMonths }}
+					<div class="year-folder">
+						<button
+							class="year-folder-button"
+							on:click={() => toggleYearMonths(year)}
+						>
+							<span class="folder-icon">{expandedYearsMonths[year] ? '📂' : '📁'}</span>
+							{year}
+						</button>
+						{#if expandedYearsMonths[year]}
+							<div class="months-container">
+								{#each yearMonths as month}
+									<button
+										class="month-button"
+										class:active={selectedYear === year && selectedMonth === month}
+										on:click={() => selectMonth(year, month)}
+									>
+										{monthNames[month - 1]}
+									</button>
+								{/each}
 							</div>
-						{/each}
+						{/if}
 					</div>
 				{/each}
 			</div>
@@ -325,49 +385,112 @@
 		{#if extractedFiles.length > 0}
 			<div class="section-header">Extracted Transactions</div>
 			<div class="files-folder">
-				{#each Object.entries(groupFilesByAccount(extractedFiles)) as [account, files]}
-					<div class="file-group">
-						<div class="file-group-name">📁 {account}</div>
-						{#each files as file}
-							<div class="file-item">
-								<button
-									class="file-button extraction-button"
-									class:active={selectedExtraction && selectedExtraction.id === file.id}
-									on:click={() => selectExtraction(file)}
-								>
-									📊 {file.filename} ({monthNames[file.month - 1]} {file.year})
-									<span class="extraction-count">({file.extractionCount} transactions)</span>
-								</button>
-								<button
-									class="delete-button"
-									on:click={(e) => openDeleteModal(file, e)}
-									title="Delete file"
-								>
-									×
-								</button>
+				{#each Object.entries(groupFilesByYearMonth(extractedFiles)).sort(([a], [b]) => parseInt(b) - parseInt(a)) as [year, months]}
+					{@const yearNum = parseInt(year)}
+					<div class="year-folder">
+						<button
+							class="year-folder-button"
+							on:click={() => toggleYearExtracted(yearNum)}
+						>
+							<span class="folder-icon">{expandedYearsExtracted[yearNum] ? '📂' : '📁'}</span>
+							{year}
+						</button>
+						{#if expandedYearsExtracted[yearNum]}
+							<div class="months-container">
+								{#each Object.entries(months).sort(([a], [b]) => parseInt(b) - parseInt(a)) as [month, files]}
+									{@const monthNum = parseInt(month)}
+									<div class="month-folder">
+										<button
+											class="month-folder-button"
+											on:click={() => toggleMonthExtracted(yearNum, monthNum)}
+										>
+											<span class="folder-icon">{expandedMonthsExtracted[`${yearNum}-${monthNum}`] ? '📂' : '📁'}</span>
+											{monthNames[monthNum - 1]}
+										</button>
+										{#if expandedMonthsExtracted[`${yearNum}-${monthNum}`]}
+											<div class="files-container">
+												{#each files as file}
+													<div class="file-item">
+														<button
+															class="file-button extraction-button"
+															class:active={selectedExtraction && selectedExtraction.id === file.id}
+															on:click={() => selectExtraction(file)}
+														>
+															📊 {file.filename}
+															<span class="extraction-count">({file.extractionCount} transactions)</span>
+														</button>
+														<button
+															class="delete-button"
+															on:click={(e) => openDeleteModal(file, e)}
+															title="Delete file"
+														>
+															×
+														</button>
+													</div>
+												{/each}
+											</div>
+										{/if}
+									</div>
+								{/each}
 							</div>
-						{/each}
+						{/if}
 					</div>
 				{/each}
 			</div>
 		{/if}
 
-		<!-- Transactions by Month Section -->
-		{#if months.length > 0}
-			<div class="section-header">Transactions by Month</div>
-			<div class="months-list">
-				{#each months as { year, months: yearMonths }}
-					<div class="year-group">
-						<div class="year-label">{year}</div>
-						{#each yearMonths as month}
-							<button
-								class="month-button"
-								class:active={selectedYear === year && selectedMonth === month}
-								on:click={() => selectMonth(year, month)}
-							>
-								{monthNames[month - 1]}
-							</button>
-						{/each}
+		<!-- PDF Uploads Section -->
+		{#if statementFiles.length > 0}
+			<div class="section-header">PDF Uploads</div>
+			<div class="files-folder">
+				{#each Object.entries(groupFilesByYearMonth(statementFiles)).sort(([a], [b]) => parseInt(b) - parseInt(a)) as [year, months]}
+					{@const yearNum = parseInt(year)}
+					<div class="year-folder">
+						<button
+							class="year-folder-button"
+							on:click={() => toggleYearPDF(yearNum)}
+						>
+							<span class="folder-icon">{expandedYearsPDF[yearNum] ? '📂' : '📁'}</span>
+							{year}
+						</button>
+						{#if expandedYearsPDF[yearNum]}
+							<div class="months-container">
+								{#each Object.entries(months).sort(([a], [b]) => parseInt(b) - parseInt(a)) as [month, files]}
+									{@const monthNum = parseInt(month)}
+									<div class="month-folder">
+										<button
+											class="month-folder-button"
+											on:click={() => toggleMonthPDF(yearNum, monthNum)}
+										>
+											<span class="folder-icon">{expandedMonthsPDF[`${yearNum}-${monthNum}`] ? '📂' : '📁'}</span>
+											{monthNames[monthNum - 1]}
+										</button>
+										{#if expandedMonthsPDF[`${yearNum}-${monthNum}`]}
+											<div class="files-container">
+												{#each files as file}
+													<div class="file-item">
+														<button
+															class="file-button"
+															class:active={selectedFile && selectedFile.id === file.id}
+															on:click={() => selectFile(file)}
+														>
+															📄 {file.filename}
+														</button>
+														<button
+															class="delete-button"
+															on:click={(e) => openDeleteModal(file, e)}
+															title="Delete file"
+														>
+															×
+														</button>
+													</div>
+												{/each}
+											</div>
+										{/if}
+									</div>
+								{/each}
+							</div>
+						{/if}
 					</div>
 				{/each}
 			</div>
@@ -572,17 +695,74 @@
 		margin-bottom: 20px;
 	}
 
-	.file-group-name {
+
+	.year-folder {
+		margin-bottom: 8px;
+	}
+
+	.year-folder-button {
+		padding: 8px 12px;
+		text-align: left;
+		border: 1px solid #ddd;
+		border-radius: 4px;
+		background-color: white;
+		cursor: pointer;
+		font-size: 14px;
 		font-weight: 600;
-		font-size: 13px;
+		transition: all 0.2s;
+		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.year-folder-button:hover {
+		background-color: #f0f0f0;
+	}
+
+	.months-container {
+		margin-left: 15px;
+		margin-top: 5px;
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+	}
+
+	.month-folder {
 		margin-bottom: 5px;
 	}
 
-	.file-group {
-		border: 1px solid #e5e5e5;
-		border-radius: 6px;
-		padding: 8px;
-		background: #fff;
+	.month-folder-button {
+		padding: 6px 10px;
+		text-align: left;
+		border: 1px solid #ddd;
+		border-radius: 4px;
+		background-color: white;
+		cursor: pointer;
+		font-size: 13px;
+		font-weight: 500;
+		transition: all 0.2s;
+		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.month-folder-button:hover {
+		background-color: #f0f0f0;
+	}
+
+	.files-container {
+		margin-left: 15px;
+		margin-top: 5px;
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.folder-icon {
+		font-size: 14px;
+		line-height: 1;
 	}
 
 	.account-folder-button {
@@ -659,21 +839,6 @@
 		gap: 10px;
 	}
 
-	.year-group {
-		display: flex;
-		flex-direction: column;
-		gap: 5px;
-	}
-
-	.year-label {
-		font-weight: 600;
-		font-size: 14px;
-		margin-top: 10px;
-	}
-
-	.year-group:first-child .year-label {
-		margin-top: 0;
-	}
 
 	.month-button {
 		padding: 8px 12px;

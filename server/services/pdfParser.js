@@ -157,19 +157,54 @@ function extractCreditCardTransactions(pdfText, statementYear, statementMonth) {
 		const postDateStr = dates.length > 1 ? dates[1].date : null;
 		
 		const [transMonth, transDay] = transDateStr.split('/').map(Number);
+		// Determine year based on transaction month relative to statement month
+		// Statements often include transactions from adjacent months, and can span year boundaries
 		let transYear = statementYear;
+		
 		if (transMonth > statementMonth) {
-			transYear = statementYear - 1;
+			// Transaction month is after statement month
+			const monthDiff = transMonth - statementMonth;
+			if (monthDiff > 6) {
+				// Large gap - likely from previous year
+				// Examples: Jan statement (1) with Dec transactions (12): diff=11 → previous year
+				//            Feb statement (2) with Dec transactions (12): diff=10 → previous year
+				transYear = statementYear - 1;
+			}
+			// Small gap (1-6 months) - same year
+			// Examples: May statement (5) with June transactions (6): diff=1 → same year
+		} else if (transMonth < statementMonth) {
+			// Transaction month is before statement month
+			const monthDiff = statementMonth - transMonth;
+			if (monthDiff > 6) {
+				// Large gap - likely from next year
+				// Examples: Dec statement (12) with Jan transactions (1): diff=11 → next year
+				//            Nov statement (11) with Jan transactions (1): diff=10 → next year
+				transYear = statementYear + 1;
+			}
+			// Small gap (1-6 months) - same year
+			// Examples: May statement (5) with April transactions (4): diff=1 → same year
 		}
+		// If transMonth === statementMonth, use same year (already set)
+		
 		const isoDate = `${transYear}-${String(transMonth).padStart(2, '0')}-${String(transDay).padStart(2, '0')}`;
 		
 		let postDate = null;
 		if (postDateStr) {
 			const [postMonth, postDay] = postDateStr.split('/').map(Number);
 			let postYear = statementYear;
+			
 			if (postMonth > statementMonth) {
-				postYear = statementYear - 1;
+				const monthDiff = postMonth - statementMonth;
+				if (monthDiff > 6) {
+					postYear = statementYear - 1;
+				}
+			} else if (postMonth < statementMonth) {
+				const monthDiff = statementMonth - postMonth;
+				if (monthDiff > 6) {
+					postYear = statementYear + 1;
+				}
 			}
+			
 			postDate = `${postYear}-${String(postMonth).padStart(2, '0')}-${String(postDay).padStart(2, '0')}`;
 		}
 		
@@ -217,35 +252,54 @@ function extractCreditCardTransactions(pdfText, statementYear, statementMonth) {
 			
 			let foundDescription = false;
 			let foundAmount = false;
-			let lookAheadLimit = Math.min(i + 15, lines.length); // Look ahead up to 15 lines
+			// Look ahead up to 30 lines, but stop if we hit the next transaction (another 4-digit card line)
+			const maxLookahead = Math.min(i + 30, lines.length);
 			
-			for (let j = i + 1; j < lookAheadLimit && (!foundDescription || !foundAmount); j++) {
-				const nextLine = lines[j].trim();
-				
-				// Skip flight detail lines:
-				// - Dates in MM/DD/YY format
-				// - Flight numbers like "1 AA Q" or "2 AA N"
-				// - City pairs like "BRISTOL CHARLOTTE"
-				// - Names (all caps, 2-3 words)
-				if (nextLine.match(/^\d{1,2}\/\d{1,2}\/\d{2}$/) || // Date
-				    nextLine.match(/^\d+\s+[A-Z]{2}\s+[A-Z]$/) || // Flight number
-				    nextLine.match(/^[A-Z]+\s+[A-Z]+$/) || // City pair or name
-				    nextLine.match(/^[A-Z][A-Z\s]{10,}$/)) { // All caps text (likely name or route)
-					continue; // Skip flight detail lines
+			for (let j = i + 1; j < maxLookahead && (!foundDescription || !foundAmount); j++) {
+				const nextLineRaw = lines[j];
+				const nextLine = nextLineRaw.trim();
+
+				// If we hit the next REAL transaction line, stop looking.
+				// A real transaction line starts with 4 digits (card ending) immediately
+				// followed by concatenated dates like 10/04 (no space, but with '/'),
+				// e.g. "602310/0410/04...". Lines like "7405..." without a "/" right
+				// after are often just extra reference lines, not new transactions.
+				if (nextLine.match(/^\d{4}\d{2}\/\d{2}/) || nextLine.match(/^\d{4}\s+\d{1,2}\/\d{1,2}/)) {
+					console.log('  Hit next transaction at line', j, '- stopping multiline scan');
+					break;
 				}
 				
-				// Check if this line is the description (contains merchant name, has letters and possibly numbers)
+				// Skip specific detail lines (but NOT merchant descriptions, even if all caps):
+				// - Dates in MM/DD/YY format
+				// - Flight numbers like "1 AA Q" or "2 QR Q"
+				// - Currency info like "JP YEN"
+				// - Conversion rate lines like "589.00  X    0.00645161"
+				// - Simple city pairs (exactly two words, both all caps)
+				// - Lines starting with "-" (post date indicators)
+				if (nextLine.match(/^\d{1,2}\/\d{1,2}\/\d{2}$/) || // Date alone
+				    nextLine.match(/^\d+\s+[A-Z]{2}\s+[A-Z]$/) || // Flight number
+				    nextLine.match(/^[A-Z]{2}\s+YEN$/i) || // Currency like "JP YEN"
+				    nextLine.match(/\d+\.\d+\s+X\s+\d+\.\d+/) || // Conversion rate
+				    nextLine.match(/^-\s*\d{1,2}\/\d{1,2}$/) || // Post date indicator
+				    (nextLine.match(/^[A-Z]+\s+[A-Z]+$/) && nextLine.length < 30)) { // Short city pair (2 words, <30 chars)
+					continue; // Skip these detail lines
+				}
+				
+				// Check if this line is the description (contains merchant name)
+				// Merchant descriptions can be all caps, have numbers, have location info
 				if (!foundDescription && nextLine.length > 5 && 
 				    /[A-Z]/.test(nextLine) && 
-				    !nextLine.match(/^\d+\.\d{2}$/)) { // Not just an amount
+				    !nextLine.match(/^\d{1,3}(?:,\d{3})*\.\d{2}$/) && // Not just an amount
+				    !nextLine.match(/^\d+\.\d+\s+X\s+\d+\.\d+/) && // Not a conversion rate
+				    !nextLine.match(/^[A-Z]{2}\s+YEN$/i)) { // Not currency info
 					// This looks like a description line
 					description = nextLine;
 					foundDescription = true;
-					console.log('  Found description on line', j, ':', description.substring(0, 50));
+					console.log('  Found description on line', j, ':', description.substring(0, 80));
 					continue;
 				}
 				
-				// Check if this line is just an amount
+				// Check if this line is just an amount (e.g. "686.66")
 				if (foundDescription && !foundAmount) {
 					const amountMatch = nextLine.match(/^(\d{1,3}(?:,\d{3})*\.\d{2})$/);
 					if (amountMatch) {
@@ -379,11 +433,34 @@ function extractCheckingTransactions(pdfText, statementYear, statementMonth) {
 			const dateStr = dateMatch[1];
 			const [month, day] = dateStr.split('/').map(Number);
 			
-			// Use statement year/month, but if date is in next month, use previous year
+			// Determine year based on transaction month relative to statement month
+			// Statements often include transactions from adjacent months, and can span year boundaries
 			let year = statementYear;
+			
 			if (month > statementMonth) {
-				year = statementYear - 1;
+				// Transaction month is after statement month
+				const monthDiff = month - statementMonth;
+				if (monthDiff > 6) {
+					// Large gap - likely from previous year
+					// Examples: Jan statement (1) with Dec transactions (12): diff=11 → previous year
+					//            Feb statement (2) with Dec transactions (12): diff=10 → previous year
+					year = statementYear - 1;
+				}
+				// Small gap (1-6 months) - same year
+				// Examples: May statement (5) with June transactions (6): diff=1 → same year
+			} else if (month < statementMonth) {
+				// Transaction month is before statement month
+				const monthDiff = statementMonth - month;
+				if (monthDiff > 6) {
+					// Large gap - likely from next year
+					// Examples: Dec statement (12) with Jan transactions (1): diff=11 → next year
+					//            Nov statement (11) with Jan transactions (1): diff=10 → next year
+					year = statementYear + 1;
+				}
+				// Small gap (1-6 months) - same year
+				// Examples: May statement (5) with April transactions (4): diff=1 → same year
 			}
+			// If month === statementMonth, use same year (already set)
 			
 			const isoDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 			

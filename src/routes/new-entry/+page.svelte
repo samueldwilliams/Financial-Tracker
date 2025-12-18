@@ -73,7 +73,6 @@
 			});
 			
 			if (response.ok) {
-				alert('Balance saved successfully!');
 				balanceForm = {
 					account_name: '',
 					balance: '',
@@ -82,6 +81,9 @@
 				};
 				// Reload account names in case a new one was added
 				await loadAccountNames();
+			} else {
+				const result = await response.json();
+				alert('Error saving balance: ' + (result.error || `Status ${response.status}`));
 			}
 		} catch (error) {
 			console.error('Error saving balance:', error);
@@ -115,7 +117,6 @@
 					filename: result.filename,
 					extracted: false
 				};
-				alert('PDF uploaded successfully! Click "Extract" to process transactions.');
 			} else {
 				alert('Error uploading PDF: ' + result.error);
 			}
@@ -148,7 +149,6 @@
 
 			if (response.ok) {
 				uploadedFile.extracted = true;
-				alert(`Extraction completed! Found ${result.extractedTransactions} transactions, inserted ${result.insertedTransactions}.`);
 			} else {
 				alert('Error extracting: ' + (result.error || `Status ${response.status}`));
 			}

@@ -99,6 +99,15 @@ export const transactionQueries = {
 		`).all(fileId);
 	},
 
+	// Get unique months/years from transactions (for month navigation)
+	getMonths: () => {
+		return db.prepare(`
+			SELECT DISTINCT year, month 
+			FROM transactions 
+			ORDER BY year DESC, month DESC
+		`).all();
+	},
+
 	// Update transactions by merchant pattern (for backwards compatibility)
 	updateByMerchantPattern: (pattern, category, subcategory, frequency) => {
 		// Only update transactions that match the pattern and don't already have a category
