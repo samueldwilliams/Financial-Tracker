@@ -7,6 +7,7 @@ import transactionsRouter from './routes/transactions.js';
 import statementsRouter from './routes/statements.js';
 import dashboardRouter from './routes/dashboard.js';
 import uploadRouter from './routes/upload.js';
+import merchantsRouter from './routes/merchants.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -26,6 +27,7 @@ app.use('/api/transactions', transactionsRouter);
 app.use('/api/statements', statementsRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/upload', uploadRouter);
+app.use('/api/merchants', merchantsRouter);
 
 // Health check
 app.get('/api/health', (req, res) => {
