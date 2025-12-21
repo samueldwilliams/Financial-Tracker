@@ -194,21 +194,54 @@ export const merchantMappingQueries = {
 	},
 
 	// Find matching merchant (case-insensitive partial match)
+	// Note: description should already be normalized by normalizeForMatching before calling this
 	findMatch: (description) => {
 		if (!description || typeof description !== 'string') {
 			return null;
 		}
 		
 		const mappings = db.prepare('SELECT * FROM merchant_mappings ORDER BY LENGTH(merchant_pattern) DESC').all();
-		// Normalize description: trim and convert to uppercase
-		const normalizedDesc = description.trim().toUpperCase();
+		
+		// Helper function to normalize pattern (matches normalizeForMatching logic)
+		const normalizePattern = (pattern) => {
+			if (!pattern || typeof pattern !== 'string') return '';
+			
+			// Base normalization: lowercase, Unicode normalize, remove diacritics, trim
+			let normalized = pattern.toLowerCase()
+				.normalize('NFD')
+				.replace(/[\u0300-\u036f]/g, '')
+				.trim();
+			
+			// Remove punctuation
+			normalized = normalized.replace(/[^\w\s]/g, '');
+			
+			// Normalize whitespace
+			normalized = normalized.replace(/\s+/g, ' ').trim();
+			
+			// Remove payment terms (same as normalizeForMatching)
+			const paymentTerms = ['payment to', 'online payment', 'pos', 'auth', 'authorized user'];
+			for (const term of paymentTerms) {
+				if (normalized.startsWith(term + ' ')) {
+					normalized = normalized.substring(term.length + 1);
+				}
+				if (normalized.endsWith(' ' + term)) {
+					normalized = normalized.substring(0, normalized.length - term.length - 1);
+				}
+				if (normalized === term) {
+					normalized = '';
+				}
+			}
+			
+			return normalized.replace(/\s+/g, ' ').trim();
+		};
 		
 		// Try to find a match, prioritizing longer patterns (more specific matches first)
 		for (const mapping of mappings) {
 			if (!mapping.merchant_pattern) continue;
 			
-			const normalizedPattern = mapping.merchant_pattern.trim().toUpperCase();
-			if (normalizedPattern && normalizedDesc.includes(normalizedPattern)) {
+			// Normalize pattern using same logic as description
+			const normalizedPattern = normalizePattern(mapping.merchant_pattern);
+			if (normalizedPattern && description.includes(normalizedPattern)) {
 				return mapping;
 			}
 		}

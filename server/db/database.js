@@ -68,6 +68,18 @@ function initializeSchema() {
 		)
 	`);
 
+	// Merchants table
+	db.exec(`
+		CREATE TABLE IF NOT EXISTS merchants (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			canonical_name TEXT UNIQUE NOT NULL,
+			category TEXT NOT NULL,
+			subcategory TEXT,
+			notes TEXT,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+		)
+	`);
+
 	// Statement files table
 	db.exec(`
 		CREATE TABLE IF NOT EXISTS statement_files (

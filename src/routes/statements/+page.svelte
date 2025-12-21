@@ -15,8 +15,9 @@
 	let selectedExtraction = null; // Selected extracted transaction set
 	let transactions = [];
 	let accountBalances = [];
+	let merchants = [];
 	let loading = true;
-	let viewMode = 'transactions'; // 'transactions', 'balances', or 'pdf'
+	let viewMode = 'transactions'; // 'transactions', 'balances', 'pdf', or 'merchants'
 	let deleteModalOpen = false;
 	let fileToDelete = null;
 	let deleting = false;
@@ -34,7 +35,8 @@
 		await Promise.all([
 			loadMonths(),
 			loadAccountNames(),
-			loadFiles()
+			loadFiles(),
+			loadMerchants()
 		]);
 	});
 
@@ -112,6 +114,8 @@
 		selectedAccount = accountName;
 		selectedYear = null;
 		selectedMonth = null;
+		selectedFile = null;
+		selectedExtraction = null;
 		viewMode = 'balances';
 		loading = true;
 		
@@ -125,6 +129,27 @@
 		} finally {
 			loading = false;
 		}
+	}
+
+	async function loadMerchants() {
+		try {
+			const response = await fetch('/api/statements/merchants');
+			if (response.ok) {
+				merchants = await response.json();
+			}
+		} catch (error) {
+			console.error('Error loading merchants:', error);
+		}
+	}
+
+	function selectMerchants() {
+		selectedAccount = null;
+		selectedYear = null;
+		selectedMonth = null;
+		selectedFile = null;
+		selectedExtraction = null;
+		viewMode = 'merchants';
+		loading = false;
 	}
 
 	// Group files by year, then by month (using the month/year from upload form)
@@ -439,6 +464,18 @@
 			</div>
 		{/if}
 
+		<!-- Merchants Section -->
+		<div class="section-header">Merchants</div>
+		<div class="accounts-folder">
+			<button
+				class="account-folder-button"
+				class:active={viewMode === 'merchants'}
+				on:click={selectMerchants}
+			>
+				📁 Merchants
+			</button>
+		</div>
+
 		<!-- PDF Uploads Section -->
 		{#if statementFiles.length > 0}
 			<div class="section-header">PDF Uploads</div>
@@ -605,8 +642,40 @@
 					<div class="empty-state">No transactions found.</div>
 				{/if}
 			</div>
+		{:else if viewMode === 'merchants'}
+			<!-- Show merchants table -->
+			<div class="table-container">
+				<div class="view-title">Merchants</div>
+				<table class="balances-table">
+					<thead>
+						<tr>
+							<th>ID</th>
+							<th>Canonical Name</th>
+							<th>Category</th>
+							<th>Subcategory</th>
+							<th>Notes</th>
+							<th>Created At</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each merchants as merchant}
+							<tr>
+								<td>{merchant.id}</td>
+								<td>{merchant.canonical_name}</td>
+								<td>{merchant.category}</td>
+								<td>{merchant.subcategory || '-'}</td>
+								<td>{merchant.notes || '-'}</td>
+								<td>{formatDate(merchant.created_at)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+				{#if merchants.length === 0}
+					<div class="empty-state">No merchants found.</div>
+				{/if}
+			</div>
 		{:else}
-			<div class="empty-state">Select a PDF, extracted transaction set, account, or month to view data</div>
+			<div class="empty-state">Select a PDF, extracted transaction set, account, month, or merchants to view data</div>
 		{/if}
 	</div>
 </div>

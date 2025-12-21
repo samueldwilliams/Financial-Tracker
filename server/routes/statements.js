@@ -101,6 +101,16 @@ router.get('/account-names', (req, res) => {
 	}
 });
 
+// Get all merchants
+router.get('/merchants', (req, res) => {
+	try {
+		const merchants = db.prepare('SELECT * FROM merchants ORDER BY canonical_name').all();
+		res.json(merchants);
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
 
 // Delete a statement file
 router.delete('/files/:id', (req, res) => {
