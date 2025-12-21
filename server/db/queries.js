@@ -280,6 +280,55 @@ export const merchantMappingQueries = {
 	}
 };
 
+// Merchant queries
+export const merchantQueries = {
+	// Get all merchants ordered by canonical_name
+	getAll: () => {
+		return db.prepare('SELECT * FROM merchants ORDER BY canonical_name').all();
+	},
+
+	// Get merchant by ID
+	getById: (id) => {
+		return db.prepare('SELECT * FROM merchants WHERE id = ?').get(id);
+	},
+
+	// Get merchant by canonical name
+	getByName: (canonical_name) => {
+		return db.prepare('SELECT * FROM merchants WHERE canonical_name = ?').get(canonical_name);
+	},
+
+	// Insert a new merchant
+	insert: (canonical_name, category, subcategory, notes) => {
+		return db.prepare(`
+			INSERT INTO merchants (canonical_name, category, subcategory, notes)
+			VALUES (?, ?, ?, ?)
+		`).run(canonical_name, category, subcategory || null, notes || null);
+	},
+
+	// Update a merchant
+	update: (id, updates) => {
+		const fields = [];
+		const values = [];
+
+		Object.keys(updates).forEach(key => {
+			if (updates[key] !== undefined && key !== 'id') {
+				fields.push(`${key} = ?`);
+				values.push(updates[key]);
+			}
+		});
+
+		if (fields.length === 0) return { changes: 0 };
+
+		values.push(id);
+		return db.prepare(`UPDATE merchants SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+	},
+
+	// Delete a merchant
+	delete: (id) => {
+		return db.prepare('DELETE FROM merchants WHERE id = ?').run(id);
+	}
+};
+
 // Statement file queries
 export const statementFileQueries = {
 	// Get all statement files, ordered by newest first
