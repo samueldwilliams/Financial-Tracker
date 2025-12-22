@@ -366,6 +366,65 @@ export const merchantPatternQueries = {
 	// Delete a pattern
 	delete: (id) => {
 		return db.prepare('DELETE FROM merchant_patterns WHERE id = ?').run(id);
+	},
+
+	// Find best matching merchant for a description
+	findBestMatch: (description) => {
+		if (!description || typeof description !== 'string') {
+			return null;
+		}
+
+		// Normalize description: lowercase and trim
+		const normalizedDesc = description.trim().toLowerCase();
+
+		// Build query with conditional matching based on match_type
+		// We'll check all patterns and filter in JavaScript for flexibility
+		// Or use a more complex SQL query with CASE statements
+		const allPatterns = db.prepare(`
+			SELECT 
+				mp.id,
+				mp.merchant_id,
+				mp.pattern,
+				mp.match_type,
+				mp.priority,
+				m.category,
+				m.subcategory
+			FROM merchant_patterns mp
+			JOIN merchants m ON mp.merchant_id = m.id
+			ORDER BY mp.priority ASC, LENGTH(mp.pattern) DESC
+		`).all();
+
+		// Try to find a match, prioritizing by order (priority ASC, then length DESC)
+		for (const pattern of allPatterns) {
+			if (!pattern.pattern) continue;
+
+			const normalizedPattern = pattern.pattern.trim().toLowerCase();
+			let matches = false;
+
+			switch (pattern.match_type) {
+				case 'exact':
+					matches = normalizedDesc === normalizedPattern;
+					break;
+				case 'starts_with':
+					matches = normalizedDesc.startsWith(normalizedPattern);
+					break;
+				case 'contains':
+				default:
+					matches = normalizedDesc.includes(normalizedPattern);
+					break;
+			}
+
+			if (matches) {
+				return {
+					merchant_id: pattern.merchant_id,
+					category: pattern.category,
+					subcategory: pattern.subcategory,
+					frequency: null // merchants table doesn't have frequency column
+				};
+			}
+		}
+
+		return null;
 	}
 };
 
