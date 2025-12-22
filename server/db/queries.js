@@ -329,6 +329,46 @@ export const merchantQueries = {
 	}
 };
 
+// Merchant pattern queries
+export const merchantPatternQueries = {
+	// Get all patterns joined with merchants, ordered by priority ASC, then LENGTH(pattern) DESC
+	getAll: () => {
+		return db.prepare(`
+			SELECT 
+				mp.*,
+				m.canonical_name,
+				m.category,
+				m.subcategory,
+				m.notes
+			FROM merchant_patterns mp
+			JOIN merchants m ON mp.merchant_id = m.id
+			ORDER BY mp.priority ASC, LENGTH(mp.pattern) DESC
+		`).all();
+	},
+
+	// Get patterns by merchant ID
+	getByMerchantId: (merchant_id) => {
+		return db.prepare(`
+			SELECT * FROM merchant_patterns 
+			WHERE merchant_id = ? 
+			ORDER BY priority ASC, LENGTH(pattern) DESC
+		`).all(merchant_id);
+	},
+
+	// Insert a new pattern
+	insert: (merchant_id, pattern, match_type = 'contains', priority = 100) => {
+		return db.prepare(`
+			INSERT INTO merchant_patterns (merchant_id, pattern, match_type, priority)
+			VALUES (?, ?, ?, ?)
+		`).run(merchant_id, pattern, match_type, priority);
+	},
+
+	// Delete a pattern
+	delete: (id) => {
+		return db.prepare('DELETE FROM merchant_patterns WHERE id = ?').run(id);
+	}
+};
+
 // Statement file queries
 export const statementFileQueries = {
 	// Get all statement files, ordered by newest first

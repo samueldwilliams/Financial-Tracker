@@ -80,6 +80,28 @@ function initializeSchema() {
 		)
 	`);
 
+	// Merchant patterns table - drop and recreate (one-time destructive migration)
+	const tableExists = db.prepare(`
+		SELECT name FROM sqlite_master 
+		WHERE type='table' AND name='merchant_patterns'
+	`).get();
+
+	if (tableExists) {
+		db.exec(`DROP TABLE merchant_patterns`);
+	}
+
+	db.exec(`
+		CREATE TABLE merchant_patterns (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			merchant_id INTEGER NOT NULL,
+			pattern TEXT NOT NULL,
+			match_type TEXT DEFAULT 'contains',
+			priority INTEGER DEFAULT 100,
+			created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (merchant_id) REFERENCES merchants(id)
+		)
+	`);
+
 	// Statement files table
 	db.exec(`
 		CREATE TABLE IF NOT EXISTS statement_files (
