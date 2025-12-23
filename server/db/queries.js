@@ -22,7 +22,7 @@ export const transactionQueries = {
 	// Insert a new transaction
 	insert: (transaction) => {
 		const { date, post_date, amount, description, category, subcategory, 
-			account_type, transaction_type, card_number, reference_number, frequency, statement_file_id } = transaction;
+			account_type, transaction_type, card_number, reference_number, frequency, statement_file_id, merchant_id } = transaction;
 		
 		// Extract month and year from date
 		const dateObj = new Date(date);
@@ -32,11 +32,11 @@ export const transactionQueries = {
 		return db.prepare(`
 			INSERT INTO transactions 
 			(date, post_date, amount, description, category, subcategory, 
-			 account_type, transaction_type, card_number, reference_number, frequency, statement_file_id, month, year)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 account_type, transaction_type, card_number, reference_number, frequency, statement_file_id, merchant_id, month, year)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`).run(date, post_date || null, amount, description, category || null, subcategory || null,
 			account_type, transaction_type || null, card_number || null, reference_number || null,
-			frequency || null, statement_file_id || null, month, year);
+			frequency || null, statement_file_id || null, merchant_id || null, month, year);
 	},
 
 	// Insert multiple transactions
@@ -44,8 +44,8 @@ export const transactionQueries = {
 		const insert = db.prepare(`
 			INSERT INTO transactions 
 			(date, post_date, amount, description, category, subcategory, 
-			 account_type, transaction_type, card_number, reference_number, frequency, statement_file_id, month, year)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 account_type, transaction_type, card_number, reference_number, frequency, statement_file_id, merchant_id, month, year)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`);
 
 		const insertMany = db.transaction((transactions) => {
@@ -59,7 +59,7 @@ export const transactionQueries = {
 					txn.category || null, txn.subcategory || null, txn.account_type,
 					txn.transaction_type || null, txn.card_number || null,
 					txn.reference_number || null, txn.frequency || null,
-					txn.statement_file_id || null, month, year
+					txn.statement_file_id || null, txn.merchant_id || null, month, year
 				);
 			}
 		});

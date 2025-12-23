@@ -1,4 +1,4 @@
-import { merchantMappingQueries } from '../db/queries.js';
+import { merchantMappingQueries, merchantPatternQueries } from '../db/queries.js';
 
 /**
  * Base normalization: lowercase, Unicode normalize, remove diacritics, trim
@@ -93,6 +93,7 @@ export function normalizeForMatching(text) {
 /**
  * Match a transaction description to a merchant mapping
  * Returns the mapping if found, null otherwise
+ * (Backward compatibility - unchanged)
  */
 export function matchMerchant(description) {
 	// Normalize the description before matching
@@ -101,10 +102,34 @@ export function matchMerchant(description) {
 }
 
 /**
+ * Match a transaction description to a merchant using pattern-based matching
+ * Returns merchant info if found, null otherwise
+ */
+export function matchMerchantByPattern(description) {
+	return merchantPatternQueries.findBestMatch(description);
+}
+
+/**
  * Apply merchant mapping to a transaction
  * Returns transaction with category, subcategory, and frequency filled in if match found
+ * - First attempts pattern-based matching
+ * - Falls back to legacy merchantMappingQueries if no pattern match found
  */
 export function applyMerchantMapping(transaction) {
+	// First attempt pattern-based matching
+	const patternMatch = matchMerchantByPattern(transaction.description);
+	
+	if (patternMatch) {
+		return {
+			...transaction,
+			merchant_id: patternMatch.merchant_id,
+			category: patternMatch.category,
+			subcategory: patternMatch.subcategory || transaction.subcategory,
+			frequency: patternMatch.frequency || transaction.frequency
+		};
+	}
+	
+	// Fall back to existing merchantMappingQueries logic
 	const mapping = matchMerchant(transaction.description);
 	
 	if (mapping) {

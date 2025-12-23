@@ -133,6 +133,18 @@ function initializeSchema() {
 		db.exec(`ALTER TABLE transactions ADD COLUMN statement_file_id INTEGER;`);
 		db.exec(`CREATE INDEX IF NOT EXISTS idx_transactions_file ON transactions(statement_file_id);`);
 	}
+
+	// Backfill merchant_id column if upgrading an existing DB
+	const hasMerchantId = db.prepare(`
+		SELECT COUNT(*) as cnt 
+		FROM pragma_table_info('transactions') 
+		WHERE name = 'merchant_id'
+	`).get().cnt > 0;
+
+	if (!hasMerchantId) {
+		db.exec(`ALTER TABLE transactions ADD COLUMN merchant_id INTEGER;`);
+		db.exec(`CREATE INDEX IF NOT EXISTS idx_transactions_merchant ON transactions(merchant_id);`);
+	}
 }
 
 // Initialize on first load
