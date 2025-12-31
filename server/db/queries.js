@@ -5,17 +5,55 @@ export const transactionQueries = {
 	// Get all transactions for a specific month
 	getByMonth: (year, month) => {
 		return db.prepare(`
-			SELECT * FROM transactions 
-			WHERE year = ? AND month = ?
-			ORDER BY date DESC, id DESC
+			SELECT 
+				t.id,
+				t.date,
+				t.post_date,
+				t.amount,
+				t.description,
+				COALESCE(m.category, t.category) as category,
+				COALESCE(m.subcategory, t.subcategory) as subcategory,
+				t.account_type,
+				t.transaction_type,
+				t.card_number,
+				t.reference_number,
+				t.frequency,
+				t.statement_file_id,
+				t.merchant_id,
+				t.month,
+				t.year,
+				t.created_at
+			FROM transactions t
+			LEFT JOIN merchants m ON t.merchant_id = m.id
+			WHERE t.year = ? AND t.month = ?
+			ORDER BY t.date DESC, t.id DESC
 		`).all(year, month);
 	},
 
 	// Get all transactions (for all-time views)
 	getAll: () => {
 		return db.prepare(`
-			SELECT * FROM transactions 
-			ORDER BY year DESC, month DESC, date DESC, id DESC
+			SELECT 
+				t.id,
+				t.date,
+				t.post_date,
+				t.amount,
+				t.description,
+				COALESCE(m.category, t.category) as category,
+				COALESCE(m.subcategory, t.subcategory) as subcategory,
+				t.account_type,
+				t.transaction_type,
+				t.card_number,
+				t.reference_number,
+				t.frequency,
+				t.statement_file_id,
+				t.merchant_id,
+				t.month,
+				t.year,
+				t.created_at
+			FROM transactions t
+			LEFT JOIN merchants m ON t.merchant_id = m.id
+			ORDER BY t.year DESC, t.month DESC, t.date DESC, t.id DESC
 		`).all();
 	},
 
@@ -93,9 +131,28 @@ export const transactionQueries = {
 	// Get transactions by statement file ID
 	getByFileId: (fileId) => {
 		return db.prepare(`
-			SELECT * FROM transactions 
-			WHERE statement_file_id = ?
-			ORDER BY date DESC, id DESC
+			SELECT 
+				t.id,
+				t.date,
+				t.post_date,
+				t.amount,
+				t.description,
+				COALESCE(m.category, t.category) as category,
+				COALESCE(m.subcategory, t.subcategory) as subcategory,
+				t.account_type,
+				t.transaction_type,
+				t.card_number,
+				t.reference_number,
+				t.frequency,
+				t.statement_file_id,
+				t.merchant_id,
+				t.month,
+				t.year,
+				t.created_at
+			FROM transactions t
+			LEFT JOIN merchants m ON t.merchant_id = m.id
+			WHERE t.statement_file_id = ?
+			ORDER BY t.date DESC, t.id DESC
 		`).all(fileId);
 	},
 
