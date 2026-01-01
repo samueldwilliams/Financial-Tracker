@@ -80,18 +80,9 @@ function initializeSchema() {
 		)
 	`);
 
-	// Merchant patterns table - drop and recreate (one-time destructive migration)
-	const tableExists = db.prepare(`
-		SELECT name FROM sqlite_master 
-		WHERE type='table' AND name='merchant_patterns'
-	`).get();
-
-	if (tableExists) {
-		db.exec(`DROP TABLE merchant_patterns`);
-	}
-
+	// Merchant patterns table
 	db.exec(`
-		CREATE TABLE merchant_patterns (
+		CREATE TABLE IF NOT EXISTS merchant_patterns (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			merchant_id INTEGER NOT NULL,
 			pattern TEXT NOT NULL,

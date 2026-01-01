@@ -1,4 +1,5 @@
 import db from './database.js';
+import { normalizeForMatching } from '../services/merchantMatcher.js';
 
 // Transaction queries
 export const transactionQueries = {
@@ -182,6 +183,21 @@ export const transactionQueries = {
 		const patternUpper = `%${pattern.trim().toUpperCase()}%`;
 		const result = update.run(category, subcategory || null, frequency || null, patternUpper);
 		return result;
+	},
+
+	// Get transactions without merchant matches
+	getUnmatched: (limit = 50) => {
+		return db.prepare(`
+			SELECT 
+				id,
+				description,
+				amount,
+				date
+			FROM transactions
+			WHERE merchant_id IS NULL
+			ORDER BY created_at DESC
+			LIMIT ?
+		`).all(limit);
 	}
 };
 
@@ -482,6 +498,124 @@ export const merchantPatternQueries = {
 		}
 
 		return null;
+	},
+
+	// Count transactions that would match a pattern (read-only, does not modify data)
+	countMatchingTransactions: (pattern, match_type = 'contains') => {
+		// Normalize the pattern (same normalization used during matching)
+		const normalizedPattern = normalizeForMatching(pattern);
+		
+		if (!normalizedPattern) {
+			return 0;
+		}
+		
+		// Get all unmatched transactions
+		const allTransactions = db.prepare(`
+			SELECT description
+			FROM transactions
+			WHERE merchant_id IS NULL
+		`).all();
+		
+		// Count matching transactions using the same logic as createPatternAndMatchTransactions
+		let count = 0;
+		for (const txn of allTransactions) {
+			if (!txn.description) continue;
+			
+			let matches = false;
+			
+			switch (match_type) {
+				case 'exact':
+					matches = normalizeForMatching(txn.description) === normalizedPattern;
+					break;
+				case 'starts_with':
+					matches = normalizeForMatching(txn.description).startsWith(normalizedPattern);
+					break;
+				case 'contains':
+				default:
+					matches = normalizeForMatching(txn.description).includes(normalizedPattern);
+					break;
+			}
+			
+			if (matches) {
+				count++;
+			}
+		}
+		
+		return count;
+	},
+
+	// Create pattern and update matching transactions atomically
+	createPatternAndMatchTransactions: (transaction_id, merchant_id, pattern, match_type = 'contains', priority = 100) => {
+		// Normalize the pattern before inserting (same normalization used during matching)
+		const normalizedPattern = normalizeForMatching(pattern);
+		
+		if (!normalizedPattern) {
+			throw new Error('Pattern cannot be empty after normalization');
+		}
+		
+		// Use a transaction to ensure atomicity
+		return db.transaction((transaction_id, merchant_id, normalizedPattern, match_type, priority) => {
+			// 1. Insert the new merchant pattern (using normalized pattern)
+			const insertPattern = db.prepare(`
+				INSERT INTO merchant_patterns (merchant_id, pattern, match_type, priority)
+				VALUES (?, ?, ?, ?)
+			`);
+			const patternResult = insertPattern.run(merchant_id, normalizedPattern, match_type, priority);
+			
+			// 2. Update all transactions that match the pattern and have merchant_id IS NULL
+			// For SQL matching, we'll fetch transactions and match in JavaScript
+			// to use the same normalization logic as findBestMatch
+			// This ensures consistency with the matching logic
+			const allTransactions = db.prepare(`
+				SELECT id, description
+				FROM transactions
+				WHERE merchant_id IS NULL
+			`).all();
+			
+			// Match transactions using the same logic as findBestMatch
+			const matchingTransactionIds = [];
+			for (const txn of allTransactions) {
+				if (!txn.description) continue;
+				
+				let matches = false;
+				
+				switch (match_type) {
+					case 'exact':
+						matches = normalizeForMatching(txn.description) === normalizedPattern;
+						break;
+					case 'starts_with':
+						matches = normalizeForMatching(txn.description).startsWith(normalizedPattern);
+						break;
+					case 'contains':
+					default:
+						matches = normalizeForMatching(txn.description).includes(normalizedPattern);
+						break;
+				}
+				
+				if (matches) {
+					matchingTransactionIds.push(txn.id);
+				}
+			}
+			
+			// Update matching transactions
+			let transactionsUpdated = 0;
+			if (matchingTransactionIds.length > 0) {
+				const placeholders = matchingTransactionIds.map(() => '?').join(',');
+				const updateTransactions = db.prepare(`
+					UPDATE transactions
+					SET merchant_id = ?
+					WHERE id IN (${placeholders})
+					  AND merchant_id IS NULL
+				`);
+				const updateResult = updateTransactions.run(merchant_id, ...matchingTransactionIds);
+				transactionsUpdated = updateResult.changes;
+			}
+			
+			return {
+				patternId: patternResult.lastInsertRowid,
+				transactionsUpdated: transactionsUpdated
+			};
+		})(transaction_id, merchant_id, normalizedPattern, match_type, priority);
 	}
 };
 

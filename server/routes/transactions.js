@@ -35,6 +35,17 @@ router.get('/file/:fileId', (req, res) => {
 	}
 });
 
+// Get unmatched transactions (transactions without merchant_id)
+router.get('/unmatched', (req, res) => {
+	try {
+		const limit = req.query.limit ? parseInt(req.query.limit) : 50;
+		const transactions = transactionQueries.getUnmatched(limit);
+		res.json(transactions);
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
 // Create a new transaction
 router.post('/', (req, res) => {
 	try {
