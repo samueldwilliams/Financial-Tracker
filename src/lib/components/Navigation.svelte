@@ -5,7 +5,8 @@
 	const navItems = [
 		{ label: 'Dashboard', path: '/' },
 		{ label: 'Statements', path: '/statements' },
-		{ label: 'New Entry', path: '/new-entry' }
+		{ label: 'New Entry', path: '/new-entry' },
+		{ label: 'Unmatched', path: '/unmatched' }
 	];
 
 	function isActive(path) {
