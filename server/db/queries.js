@@ -553,8 +553,41 @@ export const merchantPatternQueries = {
 			throw new Error('Pattern cannot be empty after normalization');
 		}
 		
-		// Use a transaction to ensure atomicity
-		return db.transaction((transaction_id, merchant_id, normalizedPattern, match_type, priority) => {
+		// Fetch transactions OUTSIDE the transaction to minimize lock time
+		// This is safe because we're only reading unmatched transactions
+		const allTransactions = db.prepare(`
+			SELECT id, description
+			FROM transactions
+			WHERE merchant_id IS NULL
+		`).all();
+		
+		// Match transactions using the same logic as findBestMatch (outside transaction)
+		const matchingTransactionIds = [];
+		for (const txn of allTransactions) {
+			if (!txn.description) continue;
+			
+			let matches = false;
+			
+			switch (match_type) {
+				case 'exact':
+					matches = normalizeForMatching(txn.description) === normalizedPattern;
+					break;
+				case 'starts_with':
+					matches = normalizeForMatching(txn.description).startsWith(normalizedPattern);
+					break;
+				case 'contains':
+				default:
+					matches = normalizeForMatching(txn.description).includes(normalizedPattern);
+					break;
+			}
+			
+			if (matches) {
+				matchingTransactionIds.push(txn.id);
+			}
+		}
+		
+		// Now do the INSERT and UPDATE in a transaction (minimal lock time)
+		return db.transaction((merchant_id, normalizedPattern, match_type, priority, matchingTransactionIds) => {
 			// 1. Insert the new merchant pattern (using normalized pattern)
 			const insertPattern = db.prepare(`
 				INSERT INTO merchant_patterns (merchant_id, pattern, match_type, priority)
@@ -562,42 +595,7 @@ export const merchantPatternQueries = {
 			`);
 			const patternResult = insertPattern.run(merchant_id, normalizedPattern, match_type, priority);
 			
-			// 2. Update all transactions that match the pattern and have merchant_id IS NULL
-			// For SQL matching, we'll fetch transactions and match in JavaScript
-			// to use the same normalization logic as findBestMatch
-			// This ensures consistency with the matching logic
-			const allTransactions = db.prepare(`
-				SELECT id, description
-				FROM transactions
-				WHERE merchant_id IS NULL
-			`).all();
-			
-			// Match transactions using the same logic as findBestMatch
-			const matchingTransactionIds = [];
-			for (const txn of allTransactions) {
-				if (!txn.description) continue;
-				
-				let matches = false;
-				
-				switch (match_type) {
-					case 'exact':
-						matches = normalizeForMatching(txn.description) === normalizedPattern;
-						break;
-					case 'starts_with':
-						matches = normalizeForMatching(txn.description).startsWith(normalizedPattern);
-						break;
-					case 'contains':
-					default:
-						matches = normalizeForMatching(txn.description).includes(normalizedPattern);
-						break;
-				}
-				
-				if (matches) {
-					matchingTransactionIds.push(txn.id);
-				}
-			}
-			
-			// Update matching transactions
+			// 2. Update matching transactions
 			let transactionsUpdated = 0;
 			if (matchingTransactionIds.length > 0) {
 				const placeholders = matchingTransactionIds.map(() => '?').join(',');
@@ -615,7 +613,7 @@ export const merchantPatternQueries = {
 				patternId: patternResult.lastInsertRowid,
 				transactionsUpdated: transactionsUpdated
 			};
-		})(transaction_id, merchant_id, normalizedPattern, match_type, priority);
+		})(merchant_id, normalizedPattern, match_type, priority, matchingTransactionIds);
 	}
 };
 

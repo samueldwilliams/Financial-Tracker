@@ -13,7 +13,7 @@ if (!existsSync(dataDir)) {
 }
 
 const dbPath = join(dataDir, 'financial_tracker.db');
-const db = new Database(dbPath);
+const db = new Database(dbPath, { timeout: 5000 }); // 5 second timeout for busy database
 
 // Enable foreign keys
 db.pragma('foreign_keys = ON');

@@ -1,5 +1,5 @@
 import express from 'express';
-import { transactionQueries, merchantMappingQueries } from '../db/queries.js';
+import { transactionQueries, merchantMappingQueries, merchantPatternQueries } from '../db/queries.js';
 
 const router = express.Router();
 
@@ -231,6 +231,32 @@ router.post('/merchant-mappings/apply-all', (req, res) => {
 			message: 'All mappings applied to existing transactions',
 			updatedTransactions: totalUpdated,
 			mappingsProcessed: mappings.length
+		});
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
+// Assign merchant to transaction and create pattern
+router.post('/assign-merchant', (req, res) => {
+	try {
+		const { transaction_id, merchant_id, pattern } = req.body;
+		
+		if (transaction_id == null || merchant_id == null || !pattern || pattern.trim() === '') {
+			return res.status(400).json({ error: 'transaction_id, merchant_id, and pattern are required' });
+		}
+		
+		// Use the existing createPatternAndMatchTransactions function
+		const result = merchantPatternQueries.createPatternAndMatchTransactions(
+			transaction_id,
+			merchant_id,
+			pattern
+		);
+		
+		res.json({
+			message: 'Merchant assigned successfully',
+			patternId: result.patternId,
+			transactionsUpdated: result.transactionsUpdated
 		});
 	} catch (error) {
 		res.status(500).json({ error: error.message });
