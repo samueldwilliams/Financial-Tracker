@@ -198,6 +198,21 @@ export const transactionQueries = {
 			ORDER BY created_at DESC
 			LIMIT ?
 		`).all(limit);
+	},
+
+	// Get all unique categories from transactions and merchants
+	getUniqueCategories: () => {
+		return db.prepare(`
+			SELECT DISTINCT category
+			FROM (
+				SELECT category FROM transactions WHERE category IS NOT NULL
+				UNION
+				SELECT category FROM merchants WHERE category IS NOT NULL
+				UNION
+				SELECT category FROM merchant_mappings WHERE category IS NOT NULL
+			)
+			ORDER BY category
+		`).all().map(row => row.category);
 	}
 };
 
@@ -542,6 +557,100 @@ export const merchantPatternQueries = {
 		}
 		
 		return count;
+	},
+
+	// Create merchant, pattern, and update matching transactions atomically
+	createMerchantAndPatternAndMatchTransactions: (canonical_name, category, subcategory, pattern, match_type = 'contains', priority = 100) => {
+		// Normalize the pattern before inserting (same normalization used during matching)
+		const normalizedPattern = normalizeForMatching(pattern);
+		
+		if (!normalizedPattern) {
+			throw new Error('Pattern cannot be empty after normalization');
+		}
+		
+		// Validate required merchant fields
+		if (!canonical_name || typeof canonical_name !== 'string' || canonical_name.trim() === '') {
+			throw new Error('canonical_name is required and must be a non-empty string');
+		}
+		
+		if (!category || typeof category !== 'string' || category.trim() === '') {
+			throw new Error('category is required and must be a non-empty string');
+		}
+		
+		// Fetch transactions OUTSIDE the transaction to minimize lock time
+		// This is safe because we're only reading unmatched transactions
+		const allTransactions = db.prepare(`
+			SELECT id, description
+			FROM transactions
+			WHERE merchant_id IS NULL
+		`).all();
+		
+		// Match transactions using the same logic as findBestMatch (outside transaction)
+		const matchingTransactionIds = [];
+		for (const txn of allTransactions) {
+			if (!txn.description) continue;
+			
+			let matches = false;
+			
+			switch (match_type) {
+				case 'exact':
+					matches = normalizeForMatching(txn.description) === normalizedPattern;
+					break;
+				case 'starts_with':
+					matches = normalizeForMatching(txn.description).startsWith(normalizedPattern);
+					break;
+				case 'contains':
+				default:
+					matches = normalizeForMatching(txn.description).includes(normalizedPattern);
+					break;
+			}
+			
+			if (matches) {
+				matchingTransactionIds.push(txn.id);
+			}
+		}
+		
+		// Now do the INSERTs and UPDATE in a transaction (minimal lock time)
+		return db.transaction((canonical_name, category, subcategory, normalizedPattern, match_type, priority, matchingTransactionIds) => {
+			// 1. Insert the new merchant
+			const insertMerchant = db.prepare(`
+				INSERT INTO merchants (canonical_name, category, subcategory, notes)
+				VALUES (?, ?, ?, ?)
+			`);
+			const merchantResult = insertMerchant.run(
+				canonical_name.trim(),
+				category.trim(),
+				subcategory ? subcategory.trim() : null,
+				null // notes field
+			);
+			const merchantId = merchantResult.lastInsertRowid;
+			
+			// 2. Insert the new merchant pattern (using normalized pattern)
+			const insertPattern = db.prepare(`
+				INSERT INTO merchant_patterns (merchant_id, pattern, match_type, priority)
+				VALUES (?, ?, ?, ?)
+			`);
+			insertPattern.run(merchantId, normalizedPattern, match_type, priority);
+			
+			// 3. Update matching transactions
+			let transactionsUpdated = 0;
+			if (matchingTransactionIds.length > 0) {
+				const placeholders = matchingTransactionIds.map(() => '?').join(',');
+				const updateTransactions = db.prepare(`
+					UPDATE transactions
+					SET merchant_id = ?
+					WHERE id IN (${placeholders})
+					  AND merchant_id IS NULL
+				`);
+				const updateResult = updateTransactions.run(merchantId, ...matchingTransactionIds);
+				transactionsUpdated = updateResult.changes;
+			}
+			
+			return {
+				merchant_id: merchantId,
+				transactionsUpdated: transactionsUpdated
+			};
+		})(canonical_name, category, subcategory, normalizedPattern, match_type, priority, matchingTransactionIds);
 	},
 
 	// Create pattern and update matching transactions atomically

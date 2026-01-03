@@ -46,6 +46,16 @@ router.get('/unmatched', (req, res) => {
 	}
 });
 
+// Get unique categories from transactions and merchants
+router.get('/categories', (req, res) => {
+	try {
+		const categories = transactionQueries.getUniqueCategories();
+		res.json(categories);
+	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
 // Create a new transaction
 router.post('/', (req, res) => {
 	try {
@@ -259,6 +269,45 @@ router.post('/assign-merchant', (req, res) => {
 			transactionsUpdated: result.transactionsUpdated
 		});
 	} catch (error) {
+		res.status(500).json({ error: error.message });
+	}
+});
+
+// Create merchant and assign pattern to matching transactions atomically
+router.post('/create-merchant-and-assign', (req, res) => {
+	try {
+		const { transaction_id, canonical_name, category, subcategory, frequency, pattern } = req.body;
+		
+		// Validate required fields
+		if (!canonical_name || typeof canonical_name !== 'string' || canonical_name.trim() === '') {
+			return res.status(400).json({ error: 'canonical_name is required and must be a non-empty string' });
+		}
+		
+		if (!category || typeof category !== 'string' || category.trim() === '') {
+			return res.status(400).json({ error: 'category is required and must be a non-empty string' });
+		}
+		
+		if (!pattern || typeof pattern !== 'string' || pattern.trim() === '') {
+			return res.status(400).json({ error: 'pattern is required and must be a non-empty string' });
+		}
+		
+		// Use the atomic function to create merchant, pattern, and update transactions
+		const result = merchantPatternQueries.createMerchantAndPatternAndMatchTransactions(
+			canonical_name,
+			category,
+			subcategory || null,
+			pattern
+		);
+		
+		res.json({
+			merchant_id: result.merchant_id,
+			transactionsUpdated: result.transactionsUpdated
+		});
+	} catch (error) {
+		// Handle duplicate canonical_name constraint violation
+		if (error.message && error.message.includes('UNIQUE constraint failed')) {
+			return res.status(409).json({ error: 'A merchant with this canonical_name already exists' });
+		}
 		res.status(500).json({ error: error.message });
 	}
 });

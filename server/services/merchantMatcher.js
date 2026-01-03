@@ -50,14 +50,27 @@ function normalizeText(text) {
  * Normalize text for merchant matching
  * - Applies text normalization
  * - Removes common payment prefixes/suffixes
+ * - Removes payment processor prefixes (sq *, square *, paypal *, stripe *)
  */
 export function normalizeForMatching(text) {
 	if (!text || typeof text !== 'string') {
 		return '';
 	}
 
+	// Remove payment processor prefixes BEFORE normalization (they contain special chars)
+	// These patterns match: "sq *", "square *", "paypal *", "stripe *", "ls *" (case-insensitive)
+	let preprocessed = text;
+	preprocessed = preprocessed.replace(/^sq\s*\*/i, '');
+	preprocessed = preprocessed.replace(/^square\s*\*/i, '');
+	preprocessed = preprocessed.replace(/^paypal\s*\*/i, '');
+	preprocessed = preprocessed.replace(/^stripe\s*\*/i, '');
+	preprocessed = preprocessed.replace(/^ls\s*\*/i, '');
+	
+	// Trim after removing prefixes
+	preprocessed = preprocessed.trim();
+
 	// Start with text normalization
-	let normalized = normalizeText(text);
+	let normalized = normalizeText(preprocessed);
 
 	// Common payment prefixes/suffixes to remove
 	const paymentTerms = [
@@ -65,7 +78,11 @@ export function normalizeForMatching(text) {
 		'online payment',
 		'pos',
 		'auth',
-		'authorized user'
+		'authorized user',
+		'purchase authorized',
+		'authorized purchase',
+		'purchase',
+		'authorized'
 	];
 
 	// Remove payment terms (case-insensitive, as text is already lowercase)
